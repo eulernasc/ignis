@@ -822,6 +822,26 @@ window.fbAtualizarDestinatarios20261130=async function(){
   }),25000);
 };
 
+window.fbAtualizarMensagemArla20261130=async function(){
+  if(window._authUser?.role!=='adm'||window._dadosCarregados!==true||window._ignisMaintenanceState?.active)return null;
+  const mainRef=doc(db,'fueltracker',FB_MAIN_DOC);
+  return await withTimeout(runTransaction(db,async t=>{
+    const snap=await t.get(mainRef);
+    if(!snap.exists())return {blocked:true,reason:'Documento de dados indisponível.'};
+    const data=snap.data()||{};
+    if(Number(data._storageVersion||0)!==FB_STORAGE_VERSION)return {blocked:true,reason:'Versão de armazenamento não confirmada.'};
+    if(data.mensagemArla20261130?.done===true)return {already:true,marker:data.mensagemArla20261130};
+    const arla=window.ignisPlanejarMensagemArla20261130(data.arlaGrupos);
+    if(!arla)return {blocked:true,reason:'Grupos ARLA ainda não disponíveis na nuvem.'};
+    const savedAt=Date.now(),revision='mensagem-arla-20261130-'+savedAt+'-'+Math.random().toString(36).slice(2,10);
+    const marker={done:true,at:savedAt,arla:arla.matched,changed:arla.changed};
+    const patch={mensagemArla20261130:marker,_revision:revision,_savedAt:savedAt};
+    if(arla.changed)patch.arlaGrupos=arla.grupos;
+    t.update(mainRef,patch);
+    return {arlaGrupos:arla.grupos,marker,revision,savedAt};
+  }),25000);
+};
+
 window.fbLoad = async function() {
   window._fbLoadFailed = false;
   window._lastFirebaseLoadError='';
@@ -13270,6 +13290,21 @@ function ignisPlanejarDestinatarios20261130(grupos,campo,aplicarAviso=relgAplica
 }
 window.ignisPlanejarDestinatarios20261130=ignisPlanejarDestinatarios20261130;
 
+
+const ARLA_MENSAGEM_PADRAO_20261130 = "Bom dia, prezados,\n\nIdentificamos veículos com abastecimento irregular de Arla 32 e precisamos entender os motivos.\n\nReforçamos a importância do abastecimento correto para reduzir emissões, prevenir falhas e evitar custos adicionais de manutenção. Solicitamos que os motoristas sejam devidamente orientados.\n\nObservação: Pedimos a identificação dos veículos com sistema EGR que não utilizam Arla 32, para que sejam desconsiderados nas próximas análises.\n\nCaso seja necessário incluir ou retirar alguém da lista de destinatários deste e-mail, por favor, nos informe para que possamos manter a comunicação sempre atualizada.\n\nSeguimos à disposição.";
+function arlaPlanejarMensagem20261130(grupos,texto){
+  if(!Array.isArray(grupos)||!grupos.length)return null;
+  let changed=0;
+  const result=grupos.map(g=>{
+    if(!g||typeof g!=='object')throw new Error('Grupo ARLA inválido.');
+    if(g.obs===texto)return g;
+    changed++;
+    return {...g,obs:texto};
+  });
+  return {grupos:result,matched:grupos.length,changed};
+}
+window.ignisPlanejarMensagemArla20261130=grupos=>arlaPlanejarMensagem20261130(grupos,ARLA_MENSAGEM_PADRAO_20261130);
+
 function arlaInit() {
   // Carrega EGR: prioridade = state (Firebase) > localStorage > defaults
   if (state.arlaEgr && state.arlaEgr.length) {
@@ -13419,7 +13454,7 @@ function arlaLembreteBannerHTML(msg, tipo) {
 let _arlaPampulhaMergeInFlight=false;
 let _arlaPampulhaMergeConfirmed=false;
 async function arlaUnificarPampulhaSeNecessario(avisar=false) {
-  if(_destinatarios20261130InFlight||_ambevEmails20261126InFlight||_arlaPampulhaMergeInFlight||_arlaPampulhaMergeConfirmed||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict)return;
+  if(_mensagemArla20261130InFlight||_destinatarios20261130InFlight||_ambevEmails20261126InFlight||_arlaPampulhaMergeInFlight||_arlaPampulhaMergeConfirmed||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict)return;
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||typeof window.fbUnificarArlaPampulha!=='function')return;
   // O servidor é a única fonte da migração; não depende do cache nem do baseline local.
   // Consulta apenas quando os grupos antigos aparecem na interface/estado, ou ao abrir Grupos.
@@ -13453,7 +13488,7 @@ document.addEventListener('ignis:data-ready',()=>{arlaUnificarPampulhaSeNecessar
 
 let _ambevEmails20261126InFlight=false,_ambevEmails20261126Done=false,_ambevEmails20261126Retry=0,_ambevEmails20261126Timer=null;
 async function ignisIncluirEmailsAmbev20261126(avisar=false){
-  if(_destinatarios20261130InFlight||_ambevEmails20261126Done||_ambevEmails20261126InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbIncluirEmailsAmbev20261126!=='function')return;
+  if(_mensagemArla20261130InFlight||_destinatarios20261130InFlight||_ambevEmails20261126Done||_ambevEmails20261126InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbIncluirEmailsAmbev20261126!=='function')return;
   if(state.ambevDestinatarios20261126?.done===true){_ambevEmails20261126Done=true;return;}
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight){
     if(_ambevEmails20261126Timer===null&&_ambevEmails20261126Retry++<20)_ambevEmails20261126Timer=setTimeout(()=>{_ambevEmails20261126Timer=null;ignisIncluirEmailsAmbev20261126(avisar);},1000);
@@ -13494,7 +13529,7 @@ document.addEventListener('ignis:data-ready',()=>{ignisIncluirEmailsAmbev2026112
 
 let _destinatarios20261130InFlight=false,_destinatarios20261130Done=false,_destinatarios20261130Retry=0,_destinatarios20261130Timer=null;
 async function ignisAtualizarDestinatarios20261130(avisar=false){
-  if(_destinatarios20261130Done||_destinatarios20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarDestinatarios20261130!=='function')return;
+  if(_mensagemArla20261130InFlight||_destinatarios20261130Done||_destinatarios20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarDestinatarios20261130!=='function')return;
   if(state.destinatarios20261130?.done===true){_destinatarios20261130Done=true;return;}
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight||_ambevEmails20261126InFlight){
     if(_destinatarios20261130Timer===null&&_destinatarios20261130Retry++<20)_destinatarios20261130Timer=setTimeout(()=>{_destinatarios20261130Timer=null;ignisAtualizarDestinatarios20261130(avisar);},1000);
@@ -13533,6 +13568,44 @@ async function ignisAtualizarDestinatarios20261130(avisar=false){
 }
 document.addEventListener('ignis:data-ready',()=>{ignisAtualizarDestinatarios20261130();});
 
+let _mensagemArla20261130InFlight=false,_mensagemArla20261130Done=false,_mensagemArla20261130Retry=0,_mensagemArla20261130Timer=null;
+async function ignisAtualizarMensagemArla20261130(avisar=false){
+  if(_mensagemArla20261130Done||_mensagemArla20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarMensagemArla20261130!=='function')return;
+  if(state.mensagemArla20261130?.done===true){_mensagemArla20261130Done=true;return;}
+  if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight||_ambevEmails20261126InFlight||_destinatarios20261130InFlight){
+    if(_mensagemArla20261130Timer===null&&_mensagemArla20261130Retry++<20)_mensagemArla20261130Timer=setTimeout(()=>{_mensagemArla20261130Timer=null;ignisAtualizarMensagemArla20261130(avisar);},1000);
+    return;
+  }
+  _mensagemArla20261130InFlight=true;
+  const beforeArla=state.arlaGrupos,beforeSave=state._savedAt;
+  try{
+    const r=await window.fbAtualizarMensagemArla20261130();
+    if(!r||r.blocked){if(avisar)showToast(r?.reason||'Não foi possível atualizar a mensagem ARLA.','error');return;}
+    _mensagemArla20261130Done=true;
+    if(r.already)return;
+    if(state.arlaGrupos!==beforeArla||state._savedAt!==beforeSave||_firebaseSaveInFlight||_firebasePendingSnapshot){
+      showToast('Mensagem ARLA gravada na nuvem. Recarregue para conferir.','info');return;
+    }
+    state.arlaGrupos=r.arlaGrupos;window._arlaState.grupos=r.arlaGrupos;
+    state.mensagemArla20261130=r.marker;
+    window._firebaseRevision=r.revision;
+    window._ultimoSaveAt=Math.max(Number(window._ultimoSaveAt||0),r.savedAt);
+    state._savedAt=Math.max(Number(state._savedAt||0),r.savedAt);
+    _ignisUpdateLightBaseline({arlaGrupos:r.arlaGrupos,mensagemArla20261130:r.marker},['arlaGrupos','mensagemArla20261130']);
+    try{
+      localStorage.setItem('arla_grupos',JSON.stringify(r.arlaGrupos));
+      const lean=JSON.parse(localStorage.getItem('fueltracker_v3')||'{}');
+      Object.assign(lean,{arlaGrupos:r.arlaGrupos,mensagemArla20261130:r.marker,_savedAt:state._savedAt});
+      localStorage.setItem('fueltracker_v3',JSON.stringify(lean));
+    }catch(e){}
+    if(document.getElementById('page-arla')?.classList.contains('active'))arlaRenderGrupos();
+    showToast('Mensagem ARLA: '+r.marker.arla+' grupo(s) conferidos; '+r.marker.changed+' atualizado(s).','success');
+  }catch(e){console.warn('IGNIS: atualização da mensagem ARLA não confirmada.',e);if(avisar)showToast('Firebase não confirmou a atualização da mensagem ARLA.','error');}
+  finally{_mensagemArla20261130InFlight=false;}
+}
+document.addEventListener('ignis:data-ready',()=>{ignisAtualizarMensagemArla20261130();});
+
+
 function arlaOnShow() {
   arlaUnificarPampulhaSeNecessario();
   arlaInit();
@@ -13554,7 +13627,7 @@ function arlaSetTab(tab, el) {
   document.querySelectorAll('.arla-tab').forEach(b => b.classList.remove('active'));
   if (el) el.classList.add('active');
   if (tab === 'segmentos') { arlaRenderSegmentosTabela(); }
-  if (tab === 'grupos') { arlaUnificarPampulhaSeNecessario(true).finally(()=>ignisIncluirEmailsAmbev20261126(true)).finally(()=>ignisAtualizarDestinatarios20261130(true)); }
+  if (tab === 'grupos') { arlaUnificarPampulhaSeNecessario(true).finally(()=>ignisIncluirEmailsAmbev20261126(true)).finally(()=>ignisAtualizarDestinatarios20261130(true)).finally(()=>ignisAtualizarMensagemArla20261130(true)); }
 }
 
 // ── SEGMENTOS: tabela de faixas editável ──────────────────────────────────────
@@ -14266,7 +14339,7 @@ function arlaLimparFormGrupo() {
   if (busca) busca.value = '';
   document.querySelectorAll('.arla-grupo-op-check').forEach(c => c.checked = false);
   const obsEl = document.getElementById('arla-grupo-obs');
-  if (obsEl) obsEl.value = '';
+  if (obsEl) obsEl.value = ARLA_MENSAGEM_PADRAO_20261130;
 }
 
 function arlaEditarGrupo(id) {
@@ -14384,7 +14457,7 @@ function arlaBuildEmailHTML(registros, nomeGrupo, mesRef, obs) {
     '<tr><td style="background:#eff6ff;padding:10px 24px;font-size:12px;color:#1d4ed8;border-bottom:1px solid #bfdbfe">' +
     '<strong>🔴 Atenção:</strong> As placas abaixo estão na faixa crítica de consumo de Arla — abaixo do mínimo (↓) ou acima do máximo (↑) esperado para o segmento.' +
     '</td></tr>' +
-    ('<tr><td style="padding:14px 24px;font-size:13px;color:#334155;border-bottom:1px solid #e2e8f0;line-height:1.7">' + relgCorpoEmailHTML(relgAplicarAvisoDestinatarios(obs)) + '</td></tr>') +
+    ('<tr><td style="padding:14px 24px;font-size:13px;color:#334155;border-bottom:1px solid #e2e8f0;line-height:1.7">' + relgCorpoEmailHTML(relgAplicarAvisoDestinatarios(obs||ARLA_MENSAGEM_PADRAO_20261130)).replace(/>Observação:/g,'><strong>Observação:</strong>') + '</td></tr>') +
     '<tr><td><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">' +
     '<thead><tr style="background:#f1f5f9">' +
     '<th style="padding:10px 14px;text-align:left;font-size:11px;color:#64748b;text-transform:uppercase">Placa</th>' +
