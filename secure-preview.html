@@ -799,6 +799,29 @@ window.fbIncluirEmailsAmbev20261126=async function(){
   }),25000);
 };
 
+// Atualização pontual dos destinatários e das mensagens, em ambas as abas.
+window.fbAtualizarDestinatarios20261130=async function(){
+  if(window._authUser?.role!=='adm'||window._dadosCarregados!==true||window._ignisMaintenanceState?.active)return null;
+  const mainRef=doc(db,'fueltracker',FB_MAIN_DOC);
+  return await withTimeout(runTransaction(db,async t=>{
+    const snap=await t.get(mainRef);
+    if(!snap.exists())return {blocked:true,reason:'Documento de dados indisponível.'};
+    const data=snap.data()||{};
+    if(Number(data._storageVersion||0)!==FB_STORAGE_VERSION)return {blocked:true,reason:'Versão de armazenamento não confirmada.'};
+    if(data.destinatarios20261130?.done===true)return {already:true,marker:data.destinatarios20261130};
+    const rel=window.ignisPlanejarDestinatarios20261130(data.relGrupos,'corpo');
+    const arla=window.ignisPlanejarDestinatarios20261130(data.arlaGrupos,'obs');
+    if(!rel||!arla||!rel.matched||!arla.matched)return {blocked:true,reason:'As duas listas de grupos ainda não estão disponíveis na nuvem; nenhuma alteração realizada.'};
+    const savedAt=Date.now(),revision='destinatarios-20261130-'+savedAt+'-'+Math.random().toString(36).slice(2,10);
+    const marker={done:true,at:savedAt,rel:rel.matched,arla:arla.matched,changed:rel.changed+arla.changed,removed:rel.removed+arla.removed};
+    const patch={destinatarios20261130:marker,_revision:revision,_savedAt:savedAt};
+    if(rel.changed)patch.relGrupos=rel.grupos;
+    if(arla.changed)patch.arlaGrupos=arla.grupos;
+    t.update(mainRef,patch);
+    return {relGrupos:rel.grupos,arlaGrupos:arla.grupos,marker,revision,savedAt};
+  }),25000);
+};
+
 window.fbLoad = async function() {
   window._fbLoadFailed = false;
   window._lastFirebaseLoadError='';
@@ -13226,6 +13249,27 @@ function ignisPlanejarEmailsAmbev20261126(grupos) {
 }
 window.ignisPlanejarEmailsAmbev20261126=ignisPlanejarEmailsAmbev20261126;
 
+function ignisPlanejarDestinatarios20261130(grupos,campo,aplicarAviso=relgAplicarAvisoDestinatarios){
+  if(!Array.isArray(grupos))return null;
+  const target='taynararamos@expressonepomuceno.com.br';
+  let changed=0,removed=0;
+  const result=grupos.map(g=>{
+    if(!g||typeof g!=='object')throw new Error('Grupo inválido.');
+    if(g.emails!=null&&typeof g.emails!=='string')throw new Error('Formato de destinatários inesperado.');
+    if(g[campo]!=null&&typeof g[campo]!=='string')throw new Error('Formato de mensagem inesperado.');
+    const raw=g.emails||'';
+    const tokens=raw.split(/[,;\s]+/).filter(Boolean);
+    const kept=tokens.filter(e=>e.toLowerCase()!==target);
+    const n=tokens.length-kept.length;
+    const corpo=aplicarAviso(g[campo]||'');
+    if(!n&&corpo===(g[campo]||''))return g;
+    changed++;removed+=n;
+    return {...g,...(n?{emails:kept.join(',')}:{}),[campo]:corpo};
+  });
+  return {grupos:result,matched:grupos.length,changed,removed};
+}
+window.ignisPlanejarDestinatarios20261130=ignisPlanejarDestinatarios20261130;
+
 function arlaInit() {
   // Carrega EGR: prioridade = state (Firebase) > localStorage > defaults
   if (state.arlaEgr && state.arlaEgr.length) {
@@ -13375,7 +13419,7 @@ function arlaLembreteBannerHTML(msg, tipo) {
 let _arlaPampulhaMergeInFlight=false;
 let _arlaPampulhaMergeConfirmed=false;
 async function arlaUnificarPampulhaSeNecessario(avisar=false) {
-  if(_ambevEmails20261126InFlight||_arlaPampulhaMergeInFlight||_arlaPampulhaMergeConfirmed||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict)return;
+  if(_destinatarios20261130InFlight||_ambevEmails20261126InFlight||_arlaPampulhaMergeInFlight||_arlaPampulhaMergeConfirmed||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict)return;
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||typeof window.fbUnificarArlaPampulha!=='function')return;
   // O servidor é a única fonte da migração; não depende do cache nem do baseline local.
   // Consulta apenas quando os grupos antigos aparecem na interface/estado, ou ao abrir Grupos.
@@ -13409,7 +13453,7 @@ document.addEventListener('ignis:data-ready',()=>{arlaUnificarPampulhaSeNecessar
 
 let _ambevEmails20261126InFlight=false,_ambevEmails20261126Done=false,_ambevEmails20261126Retry=0,_ambevEmails20261126Timer=null;
 async function ignisIncluirEmailsAmbev20261126(avisar=false){
-  if(_ambevEmails20261126Done||_ambevEmails20261126InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbIncluirEmailsAmbev20261126!=='function')return;
+  if(_destinatarios20261130InFlight||_ambevEmails20261126Done||_ambevEmails20261126InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbIncluirEmailsAmbev20261126!=='function')return;
   if(state.ambevDestinatarios20261126?.done===true){_ambevEmails20261126Done=true;return;}
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight){
     if(_ambevEmails20261126Timer===null&&_ambevEmails20261126Retry++<20)_ambevEmails20261126Timer=setTimeout(()=>{_ambevEmails20261126Timer=null;ignisIncluirEmailsAmbev20261126(avisar);},1000);
@@ -13448,6 +13492,47 @@ async function ignisIncluirEmailsAmbev20261126(avisar=false){
 }
 document.addEventListener('ignis:data-ready',()=>{ignisIncluirEmailsAmbev20261126();});
 
+let _destinatarios20261130InFlight=false,_destinatarios20261130Done=false,_destinatarios20261130Retry=0,_destinatarios20261130Timer=null;
+async function ignisAtualizarDestinatarios20261130(avisar=false){
+  if(_destinatarios20261130Done||_destinatarios20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarDestinatarios20261130!=='function')return;
+  if(state.destinatarios20261130?.done===true){_destinatarios20261130Done=true;return;}
+  if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight||_ambevEmails20261126InFlight){
+    if(_destinatarios20261130Timer===null&&_destinatarios20261130Retry++<20)_destinatarios20261130Timer=setTimeout(()=>{_destinatarios20261130Timer=null;ignisAtualizarDestinatarios20261130(avisar);},1000);
+    return;
+  }
+  _destinatarios20261130InFlight=true;
+  const beforeRel=state.relGrupos,beforeArla=state.arlaGrupos,beforeSave=state._savedAt;
+  try{
+    const r=await window.fbAtualizarDestinatarios20261130();
+    if(!r||r.blocked){if(avisar)showToast(r?.reason||'Não foi possível atualizar os destinatários.','error');return;}
+    _destinatarios20261130Done=true;
+    if(r.already)return;
+    // Não substituir uma edição local iniciada enquanto a transação estava em andamento.
+    if(state.relGrupos!==beforeRel||state.arlaGrupos!==beforeArla||state._savedAt!==beforeSave||_firebaseSaveInFlight||_firebasePendingSnapshot){
+      showToast('Destinatários atualizados na nuvem. Recarregue para conferir a lista atualizada.','info');return;
+    }
+    state.relGrupos=r.relGrupos;window._relGrupos=r.relGrupos;
+    state.arlaGrupos=r.arlaGrupos;window._arlaState.grupos=r.arlaGrupos;
+    state.destinatarios20261130=r.marker;
+    window._firebaseRevision=r.revision;
+    window._ultimoSaveAt=Math.max(Number(window._ultimoSaveAt||0),r.savedAt);
+    state._savedAt=Math.max(Number(state._savedAt||0),r.savedAt);
+    _ignisUpdateLightBaseline({relGrupos:r.relGrupos,arlaGrupos:r.arlaGrupos,destinatarios20261130:r.marker},['relGrupos','arlaGrupos','destinatarios20261130']);
+    try{
+      localStorage.setItem('rel_grupos',JSON.stringify(r.relGrupos));
+      localStorage.setItem('arla_grupos',JSON.stringify(r.arlaGrupos));
+      const lean=JSON.parse(localStorage.getItem('fueltracker_v3')||'{}');
+      Object.assign(lean,{relGrupos:r.relGrupos,arlaGrupos:r.arlaGrupos,destinatarios20261130:r.marker,_savedAt:state._savedAt});
+      localStorage.setItem('fueltracker_v3',JSON.stringify(lean));
+    }catch(e){}
+    if(document.getElementById('page-arla')?.classList.contains('active'))arlaRenderGrupos();
+    if(document.getElementById('page-relatorio')?.classList.contains('active')&&document.getElementById('rel-tab-grupos')?.style.display!=='none')relgRender();
+    showToast('Destinatários: '+r.marker.rel+' grupo(s) Relatório e '+r.marker.arla+' grupo(s) ARLA conferidos; '+r.marker.removed+' endereço(s) removidos.','success');
+  }catch(e){console.warn('IGNIS: atualização de destinatários não confirmada.',e);if(avisar)showToast('Firebase não confirmou a atualização dos destinatários.','error');}
+  finally{_destinatarios20261130InFlight=false;}
+}
+document.addEventListener('ignis:data-ready',()=>{ignisAtualizarDestinatarios20261130();});
+
 function arlaOnShow() {
   arlaUnificarPampulhaSeNecessario();
   arlaInit();
@@ -13469,7 +13554,7 @@ function arlaSetTab(tab, el) {
   document.querySelectorAll('.arla-tab').forEach(b => b.classList.remove('active'));
   if (el) el.classList.add('active');
   if (tab === 'segmentos') { arlaRenderSegmentosTabela(); }
-  if (tab === 'grupos') { arlaUnificarPampulhaSeNecessario(true).finally(()=>ignisIncluirEmailsAmbev20261126(true)); }
+  if (tab === 'grupos') { arlaUnificarPampulhaSeNecessario(true).finally(()=>ignisIncluirEmailsAmbev20261126(true)).finally(()=>ignisAtualizarDestinatarios20261130(true)); }
 }
 
 // ── SEGMENTOS: tabela de faixas editável ──────────────────────────────────────
@@ -14153,7 +14238,7 @@ function arlaSalvarGrupo() {
   arlaGrupoChipSyncHidden();
   const emails = document.getElementById('arla-grupo-emails').value.trim();
   const ops = [...document.querySelectorAll('.arla-grupo-op-check:checked')].map(c => c.value);
-  const obs = (document.getElementById('arla-grupo-obs')?.value || '').trim();
+  const obs = relgAplicarAvisoDestinatarios((document.getElementById('arla-grupo-obs')?.value || '').trim());
   if (!nome) { showToast('Digite um nome para o grupo', 'error'); return; }
   if (!emails) { showToast('Digite pelo menos um e-mail', 'error'); return; }
   if (!ops.length) { showToast('Selecione pelo menos uma operação', 'error'); return; }
@@ -14299,7 +14384,7 @@ function arlaBuildEmailHTML(registros, nomeGrupo, mesRef, obs) {
     '<tr><td style="background:#eff6ff;padding:10px 24px;font-size:12px;color:#1d4ed8;border-bottom:1px solid #bfdbfe">' +
     '<strong>🔴 Atenção:</strong> As placas abaixo estão na faixa crítica de consumo de Arla — abaixo do mínimo (↓) ou acima do máximo (↑) esperado para o segmento.' +
     '</td></tr>' +
-    (obs ? '<tr><td style="padding:14px 24px;font-size:13px;color:#334155;border-bottom:1px solid #e2e8f0;line-height:1.7;white-space:pre-line">' + obs + '</td></tr>' : '') +
+    ('<tr><td style="padding:14px 24px;font-size:13px;color:#334155;border-bottom:1px solid #e2e8f0;line-height:1.7">' + relgCorpoEmailHTML(relgAplicarAvisoDestinatarios(obs)) + '</td></tr>') +
     '<tr><td><table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">' +
     '<thead><tr style="background:#f1f5f9">' +
     '<th style="padding:10px 14px;text-align:left;font-size:11px;color:#64748b;text-transform:uppercase">Placa</th>' +
@@ -14361,7 +14446,7 @@ function relSetTab(tab, el) {
   document.getElementById('rel-tab-executivo').style.display = tab === 'executivo' ? '' : 'none';
   document.querySelectorAll('#page-relatorio .arla-tab').forEach(b => b.classList.remove('active'));
   if (el) el.classList.add('active');
-  if (tab === 'grupos') { relgRender(); ignisIncluirEmailsAmbev20261126(true); }
+  if (tab === 'grupos') { relgRender(); ignisIncluirEmailsAmbev20261126(true).finally(()=>ignisAtualizarDestinatarios20261130(true)); }
   if (tab === 'executivo') { const hoje = new Date(); const fmt = d => d.toISOString().split('T')[0]; const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1); document.getElementById('exec-data-ini').value = fmt(ini); document.getElementById('exec-data-fim').value = fmt(hoje); execPopularFiltroOp(); }
 }
 
