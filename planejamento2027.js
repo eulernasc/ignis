@@ -187,7 +187,7 @@ function ignisPlanCases(mes,grupo,placa){
 function ignisPlanSafeParam(s){return encodeURIComponent(String(s||'')).replace(/'/g,'%27');}
 function ignisPlanChangeRecord(before,next){
   const fields={categoria:'Causa',categoriaOutro:'Outra causa especificada',descricaoCausa:'Descrição da causa',acaoCorretiva:'Ação corretiva',acaoRealizada:'Ação realizada',statusRegistro:'Situação do registro',
-    responsavel:'Responsável',prazo:'Prazo',dataAcao:'Data da resolução',observacao:'Observações'};
+    responsavel:'Responsável',prazo:'Prazo',dataAcao:'Data da resolução',diagnosticoConclusao:'Diagnóstico / tratativa realizada',observacao:'Observações'};
   return Object.entries(fields).filter(([k])=>String(before?.[k]??'')!==String(next?.[k]??'')).map(([key,label])=>({
     campo:label,anterior:before?.[key]??'',atual:next?.[key]??''
   }));
@@ -287,15 +287,42 @@ async function ignisPlanCommitInline(mutate,successMessage){
   }finally{window._ignisPlanSaving=false;}
 }
 
-async function ignisPlanQuickFinish(encoded){
+function ignisPlanQuickFinish(encoded){
   const t=ignisPlanCaseById(encoded);if(!t)return;
   if(!ignisPlanCanEdit(t)){showToast('Você não possui autorização para editar esta ocorrência.','error');return;}
-  if(ignisPlanActionState(t)==='realizada'){showToast('Esta ação já está concluída.','info');return;}
-  if(!confirm('Confirmar que a ação corretiva da placa '+t.placa+' foi realizada?'))return;
-  await ignisPlanCommitInline(conf=>{
-    const index=conf.tratativas.findIndex(x=>x.id===t.id);if(index<0)throw new Error('Ocorrência não encontrada');
-    conf.tratativas[index]=ignisPlanAuditUpdate(t,{...t,acaoRealizada:true,dataAcao:ignisPlanLocalDate()},'Ação corretiva concluída');
-  },'Ação concluída e registrada no histórico.');
+  if(!ignisPlanCaseActive(t)){showToast('Esta ação já está concluída.','info');return;}
+  if(window._ignisPlanSaving){showToast('Já existe uma alteração sendo sincronizada.','info');return;}
+  const root=ignisPlanModalRoot();
+  root.innerHTML=`<div class="p27-backdrop"><form class="p27-editor p27-wide" role="dialog" aria-modal="true" aria-label="Concluir ocorrência" onsubmit="ignisPlanSubmitFinish(event,'${ignisPlanSafeParam(t.id)}')">
+      <div class="p27-editor-head"><div><strong>Concluir ocorrência · ${ignisPlanEsc(t.placa)}</strong><small>${ignisPlanEsc(ignisPlanCauseName(t))}</small></div>
+      <button type="button" onclick="ignisPlanClose()" aria-label="Fechar">×</button></div>
+      <label>Diagnóstico / tratativa realizada *
+        <textarea name="diagnosticoConclusao" rows="5" maxlength="1500" required placeholder="Ex.: Foi realizada a troca do bico injetor e a revisão do sistema de alimentação. Seguiremos acompanhando o consumo e o desempenho do equipamento."></textarea></label>
+      <p class="p27-action-note">Informe o que foi identificado, o serviço realizado e, se necessário, como será feito o acompanhamento do desempenho.</p>
+      <div class="p27-save-state" role="status" aria-live="polite"></div>
+      <div class="p27-editor-actions"><button type="button" class="p27-action p27-secondary" onclick="ignisPlanClose()">Cancelar</button>
+      <button type="submit" class="p27-action">Confirmar conclusão</button></div></form></div>`;
+  document.body?.classList.add('p27-modal-open');
+  root.querySelector('textarea')?.focus();
+}
+async function ignisPlanSubmitFinish(ev,encoded){
+  ev.preventDefault();
+  const form=ev.currentTarget,t=ignisPlanCaseById(encoded);
+  if(window._ignisPlanSaving)return;
+  if(!t||!ignisPlanCanEdit(t)){showToast('Ocorrência indisponível ou sem autorização.','error');return;}
+  if(!ignisPlanCaseActive(t)){showToast('Esta ação já está concluída.','info');return;}
+  const input=form.querySelector('[name="diagnosticoConclusao"]'),diagnostico=String(input?.value||'').trim();
+  if(!diagnostico||diagnostico.length>1500){showToast('Informe o diagnóstico da conclusão (até 1500 caracteres).','error');input?.focus();return;}
+  const buttons=[...form.querySelectorAll('button')],note=form.querySelector('.p27-save-state');
+  buttons.forEach(b=>b.disabled=true);if(input)input.readOnly=true;
+  if(note)note.textContent='Salvando no Firebase...';
+  const ok=await ignisPlanCommitInline(conf=>{
+    const index=conf.tratativas.findIndex(x=>x.id===t.id),current=conf.tratativas[index];
+    if(!current||!ignisPlanCanEdit(current)||!ignisPlanCaseActive(current))throw new Error('Ocorrência indisponível ou já concluída.');
+    conf.tratativas[index]=ignisPlanAuditUpdate(current,{...current,acaoRealizada:true,dataAcao:ignisPlanLocalDate(),diagnosticoConclusao:diagnostico},'Ação corretiva concluída');
+  },'Ação concluída com diagnóstico registrado no histórico.');
+  if(ok){if(form.isConnected)ignisPlanClose();}
+  else{buttons.forEach(b=>b.disabled=false);if(input)input.readOnly=false;if(note)note.textContent='Não foi possível salvar. Tente novamente.';}
 }
 
 function ignisPlanToggleExtend(encoded){
@@ -593,6 +620,7 @@ function ignisPlanCasesView(root,conf){
             <small>${ignisPlanEsc(groups[t.grupo]||t.grupo||'Sem grupo')} · ${ignisPlanEsc(ignisPlanCaseOperation(t)||'Sem operação')}</small>
           </div><span class="p27-inline-badge ${badge}">${current}</span></div>
           <div class="p27-occ-cause"><strong>${ignisPlanEsc(ignisPlanCauseName(t))}</strong><p>${ignisPlanEsc(t.descricaoCausa||t.observacao||'Sem descrição')}</p></div>
+          ${done&&t.diagnosticoConclusao?`<div class="p27-occ-cause"><strong>Diagnóstico / tratativa realizada</strong><p style="white-space:pre-wrap;overflow-wrap:anywhere">${ignisPlanEsc(t.diagnosticoConclusao)}</p></div>`:''}
           <div class="p27-occ-details">
             <span>${ignisPlanEsc(opened)}</span><span>Responsável: <b>${ignisPlanEsc(t.responsavel||'Não informado')}</b></span>
             <span>${done?'Concluída em':'Prazo'}: <b>${ignisPlanFmtDate(done?t.dataAcao:t.prazo)}</b></span>
@@ -798,6 +826,7 @@ function ignisPlanList(encoded,grupo,period){
               Ação ${ignisPlanEsc(ignisPlanActionState(t))}</span></div>
           <p>${ignisPlanEsc(t.descricaoCausa||t.observacao||'Sem descrição detalhada')}</p>
           <p><strong>Ação corretiva:</strong> ${ignisPlanEsc(t.acaoCorretiva||'Não especificada')}</p>
+          ${t.diagnosticoConclusao?`<p style="white-space:pre-wrap;overflow-wrap:anywhere"><strong>Diagnóstico / tratativa realizada:</strong> ${ignisPlanEsc(t.diagnosticoConclusao)}</p>`:''}
           <p><strong>Prazo:</strong> ${ignisPlanFmtDate(t.prazo)} ${ignisPlanOverdue(t)?' · PRAZO VENCIDO':''}</p>
           <details class="p27-history"><summary>Histórico de atualizações (${Array.isArray(t.historico)?t.historico.length:0})</summary>
             ${ignisPlanHistory(t)}</details>
@@ -835,6 +864,8 @@ function ignisPlanFields(){
   const due=frm.querySelector('[data-p27-deadline]'),done=frm.querySelector('[data-p27-action-date]');
   if(due){due.hidden=acao!=='nao';const input=due.querySelector('input');if(input)input.required=acao==='nao';}
   if(done){done.hidden=acao!=='sim';const input=done.querySelector('input');if(input)input.required=acao==='sim';}
+  const diagnostic=frm.querySelector('[data-p27-diagnostic]');
+  if(diagnostic){diagnostic.hidden=acao!=='sim';const input=diagnostic.querySelector('textarea');if(input){input.disabled=acao!=='sim';input.required=acao==='sim'&&diagnostic.dataset.required==='true';}}
   const warning=frm.querySelector('[data-p27-status-note]');
   if(warning)warning.textContent=acao==='sim'?'Ação informada como realizada. Guarde a data e evidência da conclusão.':
    acao==='nao'?'Ação pendente: informe o prazo obrigatório, mesmo que o registro esteja concluído.':
@@ -891,6 +922,8 @@ function ignisPlanOpen(encoded,grupo,caseEncoded='',period=''){
             ${['Registrada','Em acompanhamento','Concluída'].map(v=>`<option value="${v}" ${ignisPlanRegisterState(old)===v?'selected':''}>${v}</option>`).join('')}
           </select></label>
       </div>
+      <label data-p27-diagnostic data-required="${action!=='realizada'||!!old.diagnosticoConclusao}" hidden>Diagnóstico / tratativa realizada
+        <textarea name="diagnosticoConclusao" rows="4" maxlength="1500" placeholder="Informe a causa confirmada, a intervenção realizada e o acompanhamento posterior.">${ignisPlanEsc(old.diagnosticoConclusao||'')}</textarea></label>
       <p class="p27-action-note" data-p27-status-note></p>
       <label>Observações adicionais (opcional)
         <textarea name="observacao" rows="3" maxlength="1500" placeholder="Retornos do instrutor, evidências, novas orientações...">${ignisPlanEsc(old.observacao||'')}</textarea></label>
@@ -927,10 +960,15 @@ async function ignisPlanSubmit(ev,encoded,grupo,caseEncoded='',period=''){
   if(acao==='nao'&&!/^\d{4}-\d{2}-\d{2}$/.test(prazo)){showToast('Defina o prazo para a ação pendente.','error');return;}
   if(acao==='sim'&&!/^\d{4}-\d{2}-\d{2}$/.test(dataAcao)){showToast('Informe a data em que a ação foi realizada.','error');return;}
   const current=ignisPlanSummary(mes).find(x=>x.grupo===grupo&&x.placa===placa);
+  const diagnosticoConclusao=acao==='sim'?String(form.get('diagnosticoConclusao')||'').trim():String(old?.diagnosticoConclusao||'');
+  if(acao==='sim'&&(((ignisPlanActionState(old)!=='realizada'||!!old?.diagnosticoConclusao)&&!diagnosticoConclusao)||diagnosticoConclusao.length>1500)){
+    showToast('Informe o diagnóstico da conclusão (até 1500 caracteres).','error');return;
+  }
   const author=String(window._authUser?.nome||window._authUser?.id||'Usuário autenticado');
   const next={...old,id,placa,mes,grupo,
     operacao:old?.operacao||current?.operacao||'',categoria,categoriaOutro,descricaoCausa,acaoCorretiva,
     acaoRealizada:acao==='sim',responsavel,prazo:acao==='nao'?prazo:(old?.prazo||''),
+    diagnosticoConclusao,
     dataAcao:acao==='sim'?dataAcao:'',
     statusRegistro:String(form.get('statusRegistro')||'Registrada'),
     observacao:String(form.get('observacao')||'').trim(),
