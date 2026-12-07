@@ -232,6 +232,7 @@ function ignisPlanInlineCase(t){
     <div class="p27-inline-buttons">
       ${!isDone&&ignisPlanCanEdit(t)?`<button type="button" class="p27-mini primary" onclick="ignisPlanQuickFinish('${key}')">Concluir</button>
        <button type="button" class="p27-mini" onclick="ignisPlanToggleExtend('${key}')">Prorrogar</button>`:''}
+      ${isDone&&ignisPlanCanEdit(t)?`<button type="button" class="p27-mini" onclick="ignisPlanReopen('${key}')">Reabrir</button>`:''}
       <button type="button" class="p27-mini" onclick="ignisPlanOpen('${ignisPlanSafeParam(t.placa)}','${ignisPlanSafeParam(t.grupo)}','${key}','${ignisPlanSafeParam(t.mes)}')">Detalhes</button>
       <button type="button" class="p27-mini danger" style="display:${window._authUser?.role==='adm'?'inline-flex':'none'}" onclick="ignisPlanDeleteCase('${key}')">Excluir</button>
     </div>
@@ -323,6 +324,48 @@ async function ignisPlanSubmitFinish(ev,encoded){
   },'Ação concluída com diagnóstico registrado no histórico.');
   if(ok){if(form.isConnected)ignisPlanClose();}
   else{buttons.forEach(b=>b.disabled=false);if(input)input.readOnly=false;if(note)note.textContent='Não foi possível salvar. Tente novamente.';}
+}
+
+function ignisPlanReopen(encoded){
+  const t=ignisPlanCaseById(encoded);
+  if(!t||!ignisPlanCanEdit(t)){showToast('Ocorrência indisponível ou sem autorização.','error');return;}
+  if(ignisPlanCaseActive(t)){showToast('Esta ocorrência já está aberta.','info');return;}
+  if(window._ignisPlanSaving)return;
+  const root=ignisPlanModalRoot(),prazo=/^\d{4}-\d{2}-\d{2}$/.test(String(t.prazo||''))?t.prazo:ignisPlanLocalDate();
+  root.innerHTML=`<div class="p27-backdrop"><form class="p27-editor p27-wide" role="dialog" aria-modal="true" aria-label="Reabrir ocorrência" onsubmit="ignisPlanSubmitReopen(event,'${ignisPlanSafeParam(t.id)}')">
+      <div class="p27-editor-head"><div><strong>Reabrir ocorrência · ${ignisPlanEsc(t.placa)}</strong><small>${ignisPlanEsc(ignisPlanCauseName(t))}</small></div>
+      <button type="button" onclick="ignisPlanClose()" aria-label="Fechar">×</button></div>
+      <label>Motivo da reabertura *
+        <textarea name="motivo" rows="3" maxlength="1500" required placeholder="Ex.: Conclusão registrada por engano; aguardando diagnóstico da manutenção."></textarea></label>
+      <label>Prazo para resolução *<input type="date" name="prazo" required value="${ignisPlanEsc(prazo)}"></label>
+      <p class="p27-action-note">A ocorrência voltará a ficar em aberto ou vencida, conforme o prazo. A conclusão anterior permanecerá no histórico.</p>
+      <div class="p27-save-state" role="status" aria-live="polite"></div>
+      <div class="p27-editor-actions"><button type="button" class="p27-action p27-secondary" onclick="ignisPlanClose()">Cancelar</button>
+      <button type="submit" class="p27-action">Confirmar reabertura</button></div></form></div>`;
+  document.body?.classList.add('p27-modal-open');
+  root.querySelector('textarea')?.focus();
+}
+async function ignisPlanSubmitReopen(ev,encoded){
+  ev.preventDefault();
+  const form=ev.currentTarget,t=ignisPlanCaseById(encoded);
+  if(window._ignisPlanSaving)return;
+  if(!t||!ignisPlanCanEdit(t)){showToast('Ocorrência indisponível ou sem autorização.','error');return;}
+  if(ignisPlanCaseActive(t)){showToast('Esta ocorrência já está aberta.','info');return;}
+  const input=form.querySelector('[name="motivo"]'),date=form.querySelector('[name="prazo"]');
+  const motivo=String(input?.value||'').trim(),prazo=String(date?.value||'');
+  if(!motivo||motivo.length>1500||!/^\d{4}-\d{2}-\d{2}$/.test(prazo)){showToast('Informe o motivo da reabertura e o prazo.','error');return;}
+  const buttons=[...form.querySelectorAll('button')],note=form.querySelector('.p27-save-state');
+  buttons.forEach(b=>b.disabled=true);if(input)input.readOnly=true;if(date)date.readOnly=true;
+  if(note)note.textContent='Salvando no Firebase...';
+  const ok=await ignisPlanCommitInline(conf=>{
+    const index=conf.tratativas.findIndex(x=>x.id===t.id),current=conf.tratativas[index];
+    if(!current||!ignisPlanCanEdit(current)||ignisPlanCaseActive(current))throw new Error('Ocorrência indisponível ou já aberta.');
+    const next={...current,acaoRealizada:false,dataAcao:'',diagnosticoConclusao:'',prazo};
+    if(ignisPlanRegisterState(current)==='Concluída'){next.statusRegistro='Em acompanhamento';next.status='Em andamento';}
+    conf.tratativas[index]=ignisPlanAuditUpdate(current,next,'Ocorrência reaberta',[{campo:'Motivo da reabertura',anterior:'',atual:motivo}]);
+  },'Ocorrência reaberta e registrada no histórico.');
+  if(ok){if(form.isConnected)ignisPlanClose();}
+  else{buttons.forEach(b=>b.disabled=false);if(input)input.readOnly=false;if(date)date.readOnly=false;if(note)note.textContent='Não foi possível salvar. Tente novamente.';}
 }
 
 function ignisPlanToggleExtend(encoded){
@@ -630,6 +673,7 @@ function ignisPlanCasesView(root,conf){
             <button type="button" class="p27-action" onclick="ignisPlanOpen('${plate}','${group}','${id}','${mes}')">Detalhes / editar</button>
             ${!done&&ignisPlanCanEdit(t)?`<button type="button" class="p27-mini primary" onclick="ignisPlanQuickFinish('${id}')">Concluir</button>
               <button type="button" class="p27-mini" onclick="ignisPlanToggleExtend('${id}')">Prorrogar</button>`:''}
+            ${done&&ignisPlanCanEdit(t)?`<button type="button" class="p27-mini" onclick="ignisPlanReopen('${id}')">Reabrir</button>`:''}
             <button type="button" class="p27-mini" onclick="ignisPlanOpen('${plate}','${group}','','${ignisPlanLocalDate().slice(0,7)}')">Nova ocorrência</button>
             <button type="button" class="p27-mini danger" style="display:${window._authUser?.role==='adm'?'inline-flex':'none'}" onclick="ignisPlanDeleteCase('${id}')">Excluir</button>
           </div>
@@ -960,7 +1004,7 @@ async function ignisPlanSubmit(ev,encoded,grupo,caseEncoded='',period=''){
   if(acao==='nao'&&!/^\d{4}-\d{2}-\d{2}$/.test(prazo)){showToast('Defina o prazo para a ação pendente.','error');return;}
   if(acao==='sim'&&!/^\d{4}-\d{2}-\d{2}$/.test(dataAcao)){showToast('Informe a data em que a ação foi realizada.','error');return;}
   const current=ignisPlanSummary(mes).find(x=>x.grupo===grupo&&x.placa===placa);
-  const diagnosticoConclusao=acao==='sim'?String(form.get('diagnosticoConclusao')||'').trim():String(old?.diagnosticoConclusao||'');
+  const diagnosticoConclusao=acao==='sim'?String(form.get('diagnosticoConclusao')||'').trim():'';
   if(acao==='sim'&&(((ignisPlanActionState(old)!=='realizada'||!!old?.diagnosticoConclusao)&&!diagnosticoConclusao)||diagnosticoConclusao.length>1500)){
     showToast('Informe o diagnóstico da conclusão (até 1500 caracteres).','error');return;
   }
