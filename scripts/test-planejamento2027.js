@@ -13,7 +13,7 @@ async function main(){
     {placa:'RHT5F20',data:'2026-11-11',tipoIgnis:'pesada',litros:100,horas:100,metaIdeal:1.5,operacao:'Ribas'},
     {placa:'AAB1234',data:'2026-11-10',tipoIgnis:'pesada',litros:100,horas:200,metaIdeal:1.5,operacao:'Betim'}
   ]};
-  const page={innerHTML:''},modal={innerHTML:''};
+  const page={innerHTML:''},modal={innerHTML:'',querySelector(){return null;},remove(){this.innerHTML='';}};
   let extendedPanel=null;
   const document={
     addEventListener(){},
@@ -26,7 +26,12 @@ async function main(){
   const saveOptions=[];
   const notifications=[];
   class FakeFormData{constructor(form){this.values=form.values;}get(name){return this.values[name]??null;}}
-  const context={state,document,window,FormData:FakeFormData,
+  // Fix the clock to the fixture period, so the tests work across month/year boundaries.
+  class FixtureDate extends Date {
+    constructor(...args){super(...(args.length?args:['2026-11-24T12:00:00Z']));}
+    static now(){return new Date('2026-11-24T12:00:00Z').getTime();}
+  }
+  const context={state,document,window,Date:FixtureDate,FormData:FakeFormData,
     getTipoIgnis:a=>a.tipoIgnis,getMaquina:()=>({meta:1.5}),
     saveState:async(opts)=>{saves++;saveOptions.push(opts);return shouldSave;},
     confirm:()=>true,
@@ -115,7 +120,7 @@ async function main(){
   assert.equal(first.atualizadoPor,'Instrutor (teste)');
   await submit({...base,categoria:'Dirigibilidade',descricaoCausa:'Reciclagem necessária',
     acaoCorretiva:'Realizar treinamento',acaoRealizada:'sim',dataAcao:'2026-11-11',prazo:'',
-    statusRegistro:'Registrada'});
+    statusRegistro:'Registrada',diagnosticoConclusao:'Treinamento realizado'});
   assert.equal(conf.tratativas.length,2);
   assert.notEqual(conf.tratativas[0].id,conf.tratativas[1].id);
   assert.equal(context.ignisPlanActionState(conf.tratativas[1]),'realizada');
@@ -166,9 +171,52 @@ async function main(){
   await context.ignisPlanExtend(firstKey);
   assert.equal(conf.tratativas.find(x=>x.id===first.id).prazo,'2027-01-01');
   assert.ok(conf.tratativas.find(x=>x.id===first.id).historico.some(x=>x.tipo==='Prazo prorrogado'));
-  await context.ignisPlanQuickFinish(firstKey);
-  assert.equal(conf.tratativas.find(x=>x.id===first.id).acaoRealizada,true);
-  assert.ok(conf.tratativas.find(x=>x.id===first.id).historico.some(x=>x.tipo==='Ação corretiva concluída'));
+  const rules=fs.readFileSync(path.resolve(__dirname,'../security/spark-final.rules'),'utf8');
+  const allowedMatch=rules.match(/record\.diff\(resource\.data\.record\)\.affectedKeys\(\)\.hasOnly\(\[([\s\S]*?)\]\)/);
+  assert.ok(allowedMatch,'lista de campos permitidos nas regras Spark');
+  const allowedFields=new Set([...allowedMatch[1].matchAll(/'([^']+)'/g)].map(m=>m[1]));
+  const snapshot=()=>JSON.parse(JSON.stringify(conf.tratativas.find(x=>x.id===first.id)));
+  const assertProtectedUpdate=(before,after)=>{
+    for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+      if(JSON.stringify(before[key])!==JSON.stringify(after[key]))
+        assert.ok(allowedFields.has(key),'campo bloqueado pelo Firebase: '+key);
+    }
+    assert.deepEqual(after.historico.slice(0,-1),before.historico,'histórico anterior intacto');
+    assert.equal(after.historico.length,before.historico.length+1);
+  };
+  const finish=(value)=>context.ignisPlanSubmitFinish({preventDefault(){},currentTarget:{
+    isConnected:false,querySelector(selector){return selector.includes('diagnosticoConclusao')?{value,focus(){}}:{textContent:''};},
+    querySelectorAll(){return [];}
+  }},firstKey);
+  const pending=snapshot();
+  context.ignisPlanQuickFinish(firstKey);
+  assert.match(modal.innerHTML,/Diagnóstico \/ tratativa realizada/);
+  assert.equal(snapshot().acaoRealizada,false,'abrir janela não conclui');
+  await finish('   ');
+  assert.deepEqual(snapshot(),pending,'diagnóstico vazio não conclui');
+  await finish('Mangueira trocada e desempenho em acompanhamento');
+  const done=snapshot();
+  assert.equal(done.acaoRealizada,true);
+  assert.ok(done.historico.some(x=>x.tipo==='Ação corretiva concluída'));
+  assert.equal(context.ignisPlanDiagnosis(done),'Mangueira trocada e desempenho em acompanhamento');
+  assertProtectedUpdate(pending,done);
+  shouldSave=false;
+  await context.ignisPlanReopen(firstKey);
+  assert.deepEqual(snapshot(),done,'reabertura sem gravação deve ser revertida');
+  shouldSave=true;
+  await context.ignisPlanReopen(firstKey);
+  const reopened=snapshot();
+  assert.equal(reopened.acaoRealizada,false);
+  assert.equal(reopened.prazo,done.prazo);
+  assert.equal(reopened.dataAcao,'');
+  assert.equal(context.ignisPlanDiagnosis(reopened),'');
+  assertProtectedUpdate(done,reopened);
+  const savedCount=saves;
+  await context.ignisPlanReopen(firstKey);
+  assert.equal(saves,savedCount,'não reabrir duas vezes');
+  await finish('Novo diagnóstico');
+  assertProtectedUpdate(reopened,snapshot());
+  assert.equal(context.ignisPlanDiagnosis(snapshot()),'Novo diagnóstico');
   const secondId=conf.tratativas.find(x=>x.id!==first.id).id;
   window._authUser.role='usuario';
   const beforeDenied=conf.tratativas.length;
@@ -221,7 +269,7 @@ async function main(){
   const index=fs.readFileSync(path.resolve(__dirname,'../index.html'),'utf8');
   assert.ok(index.includes("const scopedPlanning=mode==='light'"),'fluxo segmentado está disponível');
   assert.match(index,/filtros-unificados\.css\?v=/,'CSS global de filtros carregado');
-  assert.match(index,/planejamento2027\.js\?v=20261124-security/,'novo módulo sem cache antigo');
+  assert.match(index,/planejamento2027\.js\?v=\d{8}-[\w-]+/,'módulo com versão explícita de cache');
   const filterCss=fs.readFileSync(path.resolve(__dirname,'../filtros-unificados.css'),'utf8');
   assert.match(filterCss,/button\.dash-dropdown-done/,'botão Concluir possui padrão visual');
   for(const pageId of ['page-dashboard','page-abastecimentos','page-arla','page-comparativo','page-motoristas','page-fechamento'])
