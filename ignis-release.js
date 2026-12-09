@@ -32,6 +32,7 @@
     button.addEventListener('click',()=>{
       const info=document.getElementById('ignis-release-wait');
       if(pending()){info.textContent='Aguarde a confirmação das alterações em andamento e tente novamente.';return;}
+      if(document.getElementById('arla-grupo-edit-id')?.value||document.getElementById('relg-edit-id')?.value){if(!confirm('Existe um formulário de grupo em edição. Campos ainda não salvos podem ser perdidos. Atualizar mesmo assim?'))return;}
       if(window._ignisSyncConflict){info.textContent='Existe um conflito de dados. O backup local será mantido. Verifique as alterações antes de atualizar.';if(!confirm('Há um conflito de sincronização. Atualizar preservará o backup local, mas alterações não confirmadas podem precisar ser refeitas. Continuar?'))return;}
       // Não apagar localStorage, IndexedDB, credenciais ou CacheStorage de outros apps da origem.
       const url=new URL(location.href);url.searchParams.set('ignis_build',next);url.searchParams.set('_refresh',Date.now().toString());location.replace(url.href);

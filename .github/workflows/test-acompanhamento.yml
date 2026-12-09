@@ -59,3 +59,14 @@ jobs:
 
       - name: Validar atualização e proteção de destinatários
         run: node scripts/test-release-guard.js
+      - name: Exigir nova versão ao alterar código publicado
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE_SHA:version.json" 2>/dev/null; then
+            if git diff --name-only "$BASE_SHA" HEAD -- index.html home.html '*.js' '*.css' security/ assets/ | grep -v '^scripts/' | grep -q .; then
+              git diff --quiet "$BASE_SHA" HEAD -- version.json && { echo "Atualize version.json e ignis-build antes de publicar."; exit 1; }
+            fi
+          fi
+          node scripts/test-release-guard.js

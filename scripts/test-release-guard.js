@@ -24,4 +24,14 @@ assert.match(html,/async function arlaEnviarEmailGrupo\(grupoId\)\s*\{\s*const c
 assert.match(html,/const dests = bloco.groupId \? String\(bloco.emails/);
 assert.ok(!html.includes('b.emails || emailBackup'));
 assert.match(html,/Grupos de e-mail alterados em outro computador/);
+assert.match(html,/Este grupo mudou em outro computador/);
+assert.match(html,/Destinatários atualizados pelo Firebase/);
+const newer={...d,arlaGrupos:[old]};window._ignisSyncConflict=false;window.fbReadEmailGroups=async()=>newer;
+ctx._ignisUpdateLightBaseline=(data)=>{window._firebaseLightBaseline=data;};
+ctx.localStorage={getItem:()=>null,setItem:()=>{}};
+assert.equal(await window.ignisConfirmEmailGroups(),newer);
+assert.equal(ctx.state.arlaGrupos[0].emails,'antigo@example.com');
+ctx.state.arlaGrupos=[{...a,emails:'local@example.com'}];
+assert.equal(await window.ignisConfirmEmailGroups(),null);
+assert.equal(ctx.state.arlaGrupos[0].emails,'local@example.com');
 console.log('Versão, leitura obrigatória e bloqueio offline dos grupos confirmados.');

@@ -12758,6 +12758,13 @@ async function enviarBloco(blocoId) {
   const bloco = atual;
   const blocoIdx = window._relBlocos.findIndex(b => b.id === blocoId);
   const dests = bloco.groupId ? String(bloco.emails||'').trim() : relChipGetEmails(blocoIdx);
+  if(bloco.groupId){
+    const norm=v=>String(v||'').split(/[;,]+/).map(e=>e.trim().toLowerCase()).filter(Boolean).sort().join(',');
+    if(norm(relChipGetEmails(blocoIdx))!==norm(dests)){
+      renderRelEmailBloco(Object.keys(dadosOriginais.byOp),dadosOriginais.relTipo);
+      showToast('Destinatários atualizados pelo Firebase. Confira e clique em Enviar novamente. Para mudar o cadastro, use Grupos de E-mail.','info');return;
+    }
+  }
   if (!dests) { showToast('Informe o e-mail para ' + bloco.label, 'error'); return; }
   const corpoTexto = bloco.groupId ? relgCorpoFrotaLeve(relgAplicarAvisoDestinatarios(bloco.corpo||''),dadosOriginais.relTipo) : (document.getElementById('rel-email-corpo-' + encodeURIComponent(blocoId))?.value?.trim() || '');
   if(!bloco.groupId&&!confirm('Operação sem grupo cadastrado. Confirma os destinatários digitados nesta sessão?\n'+dests))return;
@@ -14414,7 +14421,8 @@ function arlaGrupoChipLoad(emails) {
   String(emails || '').split(/[,;\n]+/).map(e=>e.trim()).filter(Boolean).forEach(arlaGrupoChipAdd);
 }
 
-function arlaSalvarGrupo() {
+async function arlaSalvarGrupo() {
+  if(!await ignisConfirmEmailGroups())return;
   const nome = document.getElementById('arla-grupo-nome').value.trim();
   const input = document.getElementById('arla-grupo-chips-input');
   if (input && !arlaGrupoChipConsume(input)) return;
@@ -14427,6 +14435,7 @@ function arlaSalvarGrupo() {
   if (!ops.length) { showToast('Selecione pelo menos uma operação', 'error'); return; }
 
   const editId = document.getElementById('arla-grupo-edit-id').value;
+  if(editId&&!ignisSameEmailGroups(window._ignisArlaEditBase,window._arlaState.grupos.find(g=>g.id===editId))){showToast('Este grupo mudou em outro computador. Reabra a edição para usar os dados atuais.','error');return;}
   if (editId) {
     const idx = window._arlaState.grupos.findIndex(g => g.id === editId);
     if (idx >= 0) window._arlaState.grupos[idx] = { id: editId, nome, emails, ops, obs };
@@ -14455,6 +14464,7 @@ function arlaLimparFormGrupo() {
 function arlaEditarGrupo(id) {
   const g = window._arlaState.grupos.find(g => g.id === id);
   if (!g) return;
+  window._ignisArlaEditBase=_cloneValue(g);
   document.getElementById('arla-grupo-nome').value = g.nome;
   arlaGrupoChipLoad(g.emails);
   document.getElementById('arla-grupo-edit-id').value = id;
@@ -14482,7 +14492,9 @@ function arlaEditarGrupo(id) {
   setTimeout(() => document.getElementById('arla-grupo-nome')?.scrollIntoView({behavior:'smooth', block:'start'}), 100);
 }
 
-function arlaExcluirGrupo(id) {
+async function arlaExcluirGrupo(id) {
+  if(!await ignisConfirmEmailGroups())return;
+  if(!window._arlaState.grupos.some(g=>g.id===id))return;
   if (!confirm('Excluir este grupo?')) return;
   window._arlaState.grupos = window._arlaState.grupos.filter(g => g.id !== id);
   state.arlaGrupos = window._arlaState.grupos;
@@ -14867,7 +14879,8 @@ function relgChipLoad(emailsStr) {
   emailsStr.split(',').map(e => e.trim()).filter(Boolean).forEach(email => relgChipAdd(email));
 }
 
-function relgSalvar() {
+async function relgSalvar() {
+  if(!await ignisConfirmEmailGroups())return;
   const nome = document.getElementById('relg-nome').value.trim();
   relgChipSyncHidden();
   const emails = document.getElementById('relg-emails').value.trim();
@@ -14880,6 +14893,7 @@ function relgSalvar() {
   if (!ops.length) { showToast('Selecione pelo menos uma operação', 'error'); return; }
   if (!tipos.length) { showToast('Selecione pelo menos um tipo de frota', 'error'); return; }
   const editId = document.getElementById('relg-edit-id').value;
+  if(editId&&!ignisSameEmailGroups(window._ignisRelEditBase,window._relGrupos.find(g=>g.id===editId))){showToast('Este grupo mudou em outro computador. Reabra a edição para usar os dados atuais.','error');return;}
   if (editId) {
     const idx = window._relGrupos.findIndex(g => g.id === editId);
     if (idx >= 0) window._relGrupos[idx] = { id: editId, nome, emails, corpo, ops, tipos };
@@ -14907,6 +14921,7 @@ function relgLimpar() {
 function relgEditar(id) {
   const g = window._relGrupos.find(g => g.id === id);
   if (!g) return;
+  window._ignisRelEditBase=_cloneValue(g);
   document.getElementById('relg-nome').value = g.nome;
   document.getElementById('relg-edit-id').value = id;
   const corpo = document.getElementById('relg-corpo'); if (corpo) corpo.value = relgCorpoFrotaLeve(g.corpo || '', g.tipos?.length===1 ? g.tipos[0] : '');
@@ -14918,7 +14933,9 @@ function relgEditar(id) {
   document.getElementById('relg-nome')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function relgExcluir(id) {
+async function relgExcluir(id) {
+  if(!await ignisConfirmEmailGroups())return;
+  if(!window._relGrupos.some(g=>g.id===id))return;
   if (!confirm('Excluir este grupo?')) return;
   window._relGrupos = window._relGrupos.filter(g => g.id !== id);
   localStorage.setItem('rel_grupos', JSON.stringify(window._relGrupos)); // backup local também
