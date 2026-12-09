@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- IGNIS v46 · correção de travamento Motoristas PX + cache de nomes + renderização única -->
-<meta name="ignis-build" content="2026-11-24-firebase-auth-spark">
+<meta name="ignis-build" content="2026.12.09.1">
 <title>Ignis — Gestão Inteligente de Frotas e Equipamentos</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff6b2c'/%3E%3Cpath d='M36 9c1 8-4 11-7 15-3 4-5 8-2 14 2-4 5-6 9-8-1 8 5 11 5 17 6-4 9-10 8-17-1-10-7-17-13-21Z' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,7 +17,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import {createIgnisAuth} from "./security/spark-auth.js?v=20261124b";
 import {createCaseStore} from "./security/spark-cases.js?v=20261124";
-import { getFirestore, initializeFirestore, memoryLocalCache, collection, query, where, documentId, getDocs, getDocsFromCache, doc, setDoc, getDoc, getDocFromCache, deleteDoc, writeBatch, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, initializeFirestore, memoryLocalCache, collection, query, where, documentId, getDocs, getDocsFromCache, doc, setDoc, getDoc, getDocFromServer, getDocFromCache, deleteDoc, writeBatch, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBdfrSrrf-vThP3WqWJF76hhKE7FXGFpL0",
@@ -74,6 +74,20 @@ const FB_MAIN_DOC = 'dados_v4';
 const FB_LEGACY_DOC = 'dados';
 const FB_SERIES_PREFIX = 'v4_';
 const FB_MAX_CHUNKS = 800;
+
+// Grupos de e-mail: nunca autorizar um envio usando apenas o cache do SDK.
+function fbConfirmedEmailGroups(snap){
+  if(!snap.exists()||snap.metadata.fromCache||snap.metadata.hasPendingWrites)throw new Error('Grupos não confirmados pelo servidor.');
+  const d=snap.data()||{};
+  if(Number(d._storageVersion||0)!==FB_STORAGE_VERSION||!Array.isArray(d.arlaGrupos)||!Array.isArray(d.relGrupos))throw new Error('Cadastro de grupos indisponível na nuvem.');
+  return {arlaGrupos:d.arlaGrupos,relGrupos:d.relGrupos};
+}
+window.fbReadEmailGroups=async()=>fbConfirmedEmailGroups(await withTimeout(getDocFromServer(doc(db,'fueltracker',FB_MAIN_DOC)),8000));
+window.fbWatchEmailGroups=(callback,onError)=>onSnapshot(doc(db,'fueltracker',FB_MAIN_DOC),{includeMetadataChanges:true},snap=>{
+  if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+  try{callback(fbConfirmedEmailGroups(snap));}catch(e){onError(e);}
+},onError);
+
 
 function fbVersion() {
   return `v${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -522,6 +536,7 @@ window.fbSave = async function(data) {
       _baseRevision,
       _baseFuelSignature,
       _baseArlaSignature,
+      _baseEmailGroups,
       _saveMode,
       _saveChangedPeriods,
       _saveRemovedPeriods,
@@ -703,6 +718,15 @@ window.fbSave = async function(data) {
       const latestSnap = await tx.get(mainRef);
       const latestData = latestSnap.exists() ? (latestSnap.data() || {}) : {};
       const latestRevision = String(latestData._revision || '');
+      // Alterações concorrentes de destinatários não podem se sobrescrever.
+      for(const key of ['arlaGrupos','relGrupos']){
+        if(!Object.prototype.hasOwnProperty.call(scopedRest,key))continue;
+        if(!latestSnap.exists())continue;
+        if(!window.ignisSameEmailGroups(latestData[key],_baseEmailGroups?.[key])&&!window.ignisSameEmailGroups(latestData[key],scopedRest[key])){
+          const conflict=new Error('Grupos de e-mail alterados em outro computador. Atualize a página.');
+          conflict.code='IGNIS_REVISION_CONFLICT';throw conflict;
+        }
+      }
       if(saveMode==='light'){
         // Preserve campos leves não alterados por outros usuários.
         const appliedLight={...lightPatch};
@@ -3070,6 +3094,7 @@ input[type="checkbox"]:indeterminate{background:rgba(233,95,50,.2);border-color:
   <div class="sync-status">
     <div class="sync-dot" id="sync-dot"></div>
     <span id="sync-label" class="sync-label" style="color:var(--text2)">Sincronizando...</span>
+    <span id="ignis-release-label" title="Versão do sistema" style="font-size:10px;color:var(--text3);margin-left:auto"></span>
   </div>
 </aside>
 
@@ -6520,6 +6545,7 @@ function saveState(options = {}) {
   snapshot._baseRevision = String(window._firebaseRevision || '');
   snapshot._baseFuelSignature = String(window._firebaseFuelSignature || '');
   snapshot._baseArlaSignature = String(window._firebaseArlaSignature || '');
+  snapshot._baseEmailGroups = Object.fromEntries(['arlaGrupos','relGrupos'].map(k=>[k,_cloneValue(window._firebaseLightBaseline?.[k])]));
   snapshot._saveChangedPeriods = Array.isArray(options?.changedPeriodIds) ? options.changedPeriodIds.map(String) : [];
   snapshot._saveRemovedPeriods = Array.isArray(options?.removedPeriodIds) ? options.removedPeriodIds.map(String) : [];
   snapshot._lightChangedKeys = scopedPlanning ? ['planejamento2027'] : mode==='light' ? _ignisLightChangedKeys(snapshot, window._firebaseLightBaseline) : [];
@@ -6901,6 +6927,7 @@ function loginEntrarApp() {
   if (systemTabBtn) systemTabBtn.style.display = u.role === 'adm' ? '' : 'none';
   configRestoreTab();
   ignisStartMaintenanceWatch();
+  ignisStartReleaseWatch();
   ignisRenderMaintenanceState();
   // Inicia app normalmente. O login já está concluído; armazenamento/sincronização
   // são limitados por watchdog para nunca congelar a entrada no sistema.
@@ -12408,12 +12435,10 @@ function renderRelEmailBloco(operacoes, relTipo) {
     (blocos.length > 1 ? '<div style="margin-top:10px"><button class="btn btn-primary" onclick="enviarTodosEmails()">📧 Enviar Todos</button></div>' : '') +
   '</div>';
 
-  // Preenche chips de e-mail e textarea de corpo
-  const emailBackup = (() => { try { return JSON.parse(localStorage.getItem('ignis_email_backup')||'{}'); } catch(e) { return {}; } })();
-  const corpoBackup = (() => { try { return JSON.parse(localStorage.getItem('ignis_email_corpo_backup')||'{}'); } catch(e) { return {}; } })();
+  // Grupos vêm da nuvem; blocos sem cadastro exigem entrada manual nesta sessão.
   blocos.forEach((b, idx) => {
     // Chips
-    const emailsStr = b.emails || emailBackup[b.id] || '';
+    const emailsStr = b.emails || '';
     if (emailsStr) {
       emailsStr.split(',').map(e => e.trim()).filter(Boolean).forEach(email => {
         relChipAdd(idx, b.id, email);
@@ -12423,7 +12448,7 @@ function renderRelEmailBloco(operacoes, relTipo) {
     const textarea = document.getElementById('rel-email-corpo-' + encodeURIComponent(b.id));
     if (textarea) {
       const grupoCorpo = b.corpo || '';
-      textarea.value = relgCorpoFrotaLeve(grupoCorpo || corpoBackup[b.id] || '', relTipo);
+      textarea.value = relgCorpoFrotaLeve(grupoCorpo, relTipo);
     }
   });
 }
@@ -12694,6 +12719,16 @@ function buildEmailHTML(blocoOps, byOp, labelPeriodo, limite, labelBloco, corpoT
 
 async function enviarBloco(blocoId) {
   if (!window._relDados || !window._relBlocos) return;
+  const escolha=window._relBlocos.find(b=>b.id===blocoId);
+  const dadosOriginais=window._relDados;
+  const confirmados=await ignisConfirmEmailGroups();
+  if(!confirmados||!escolha||dadosOriginais!==window._relDados)return;
+  const blocosAtuais=relgGetBlocosSalvos(Object.keys(dadosOriginais.byOp),dadosOriginais.relTipo,confirmados.relGrupos)||relGetBlocos(Object.keys(dadosOriginais.byOp),dadosOriginais.relTipo);
+  const atual=blocosAtuais.find(b=>b.id===blocoId);
+  if(!atual||String(atual.groupId||'')!==String(escolha.groupId||'')||!ignisSameEmailGroups(atual.ops,escolha.ops)){
+    renderRelEmailBloco(Object.keys(dadosOriginais.byOp),dadosOriginais.relTipo);
+    showToast('Cadastro alterado. Confira os grupos atualizados e clique em Enviar novamente.','info');return;
+  }
   const { byOp, labelPeriodo, limite } = window._relDados;
   // Pré-computa set de reincidentes para o HTML do email
   const limite98 = 98;
@@ -12720,13 +12755,12 @@ async function enviarBloco(blocoId) {
       window._reincidentesMap[placa] = abaixo.map(e => e.label);
     }
   });
-  const bloco = window._relBlocos.find(b => b.id === blocoId);
-  if (!bloco) return;
-  // Encontra o idx do bloco para pegar os chips
+  const bloco = atual;
   const blocoIdx = window._relBlocos.findIndex(b => b.id === blocoId);
-  const dests = relChipGetEmails(blocoIdx);
+  const dests = bloco.groupId ? String(bloco.emails||'').trim() : relChipGetEmails(blocoIdx);
   if (!dests) { showToast('Informe o e-mail para ' + bloco.label, 'error'); return; }
-  const corpoTexto = document.getElementById('rel-email-corpo-' + encodeURIComponent(blocoId))?.value?.trim() || '';
+  const corpoTexto = bloco.groupId ? relgCorpoFrotaLeve(relgAplicarAvisoDestinatarios(bloco.corpo||''),dadosOriginais.relTipo) : (document.getElementById('rel-email-corpo-' + encodeURIComponent(blocoId))?.value?.trim() || '');
+  if(!bloco.groupId&&!confirm('Operação sem grupo cadastrado. Confirma os destinatários digitados nesta sessão?\n'+dests))return;
   const { labelPeriodo: lp } = window._relDados;
   const lpShort = lp ? lp.replace(/\/\d{4}/g, '') : '';
   const assunto = encodeURIComponent('Alerta de Eficiência (Placas Ofensoras) · ' + bloco.label + (lpShort ? ' - ' + lpShort : ''));
@@ -13358,13 +13392,8 @@ function arlaInit() {
       window._arlaState.egrSet = new Set(ARLA_EGR_DEFAULT);
     }
   }
-  // Carrega grupos: prioridade = state (Firebase) > localStorage
-  if (state.arlaGrupos && state.arlaGrupos.length) {
-    window._arlaState.grupos = state.arlaGrupos;
-  } else {
-    const savedGrupos = localStorage.getItem('arla_grupos');
-    if (savedGrupos) { try { window._arlaState.grupos = JSON.parse(savedGrupos); } catch(e) {} }
-  }
+  // Lista vazia confirmada é válida; nunca ressuscitar grupos do cache local.
+  window._arlaState.grupos = Array.isArray(state.arlaGrupos) ? state.arlaGrupos : [];
   // Carrega meses: prioridade = state (Firebase) > localStorage
   if (state.arlaMeses && state.arlaMeses.length) {
     window._arlaState.meses = state.arlaMeses;
@@ -14551,9 +14580,11 @@ function arlaBuildEmailHTML(registros, nomeGrupo, mesRef, obs) {
     '</table></body></html>';
 }
 
-function arlaEnviarEmailGrupo(grupoId) {
-  const g = window._arlaState.grupos.find(g => g.id === grupoId);
-  if (!g) return;
+async function arlaEnviarEmailGrupo(grupoId) {
+  const confirmados=await ignisConfirmEmailGroups();
+  if(!confirmados)return;
+  const g=confirmados.arlaGrupos.find(g=>g.id===grupoId);
+  if(!g||!String(g.emails||'').trim()||!Array.isArray(g.ops)){showToast('Grupo removido ou sem destinatários válidos na nuvem.','error');return;}
   const dados = window._arlaState.processados;
   const registros = dados.filter(r => r.status === 'CRITICO' && g.ops.includes(r.operacao));
   if (!registros.length) { showToast('Nenhuma placa em estado crítico neste grupo', 'error'); return; }
@@ -14565,7 +14596,8 @@ function arlaEnviarEmailGrupo(grupoId) {
   setTimeout(() => ignisAbrirOutlook(g.emails, assunto), 500);
 }
 
-function arlaEnviarEmail() {
+async function arlaEnviarEmail() {
+  if(!await ignisConfirmEmailGroups())return;
   if (!window._arlaState?.processados?.length) { showToast('Nenhum dado carregado', 'error'); return; }
 
   // Pega operações selecionadas no filtro
@@ -14700,22 +14732,7 @@ function relgInit() {
   if (!Array.isArray(state.relGrupos)) state.relGrupos = [];
   window._relGrupos = state.relGrupos;
 
-  // Migração única: se state.relGrupos está vazio mas existe dado antigo só-local, importa e envia pro Firebase
-  if (!window._relGrupos.length) {
-    try {
-      const legacy = localStorage.getItem('rel_grupos');
-      if (legacy) {
-        const parsed = JSON.parse(legacy);
-        if (Array.isArray(parsed) && parsed.length) {
-          state.relGrupos = parsed;
-          window._relGrupos = state.relGrupos;
-          saveState();
-          showToast('☁️ ' + parsed.length + ' grupo(s) de e-mail migrado(s) para a nuvem', 'success');
-        }
-      }
-    } catch(e) { console.warn('Migração rel_grupos falhou:', e); }
-  }
-
+  // Não recuperar grupos excluídos de um backup local.
   // Garante em massa a mensagem padronizada em todos os grupos cadastrados.
   // É idempotente: reabrir a tela não duplica o texto.
   const gruposAtualizados = relgMigrarAvisoDestinatarios();
@@ -15004,9 +15021,10 @@ function relgRender() {
 }
 
 // Integra grupos na renderRelEmailBloco
-function relgGetBlocosSalvos(operacoes, relTipo) {
-  relgInit();
-  if (!window._relGrupos.length) return null;
+function relgGetBlocosSalvos(operacoes, relTipo, gruposConfirmados) {
+  if(!Array.isArray(gruposConfirmados))relgInit();
+  const fonte=Array.isArray(gruposConfirmados)?gruposConfirmados:window._relGrupos;
+  if (!fonte.length) return null;
 
   const tipoLabel = { '__pesada__': 'Frota Pesada', '__leve__': 'Frota Leve', '__maquinas__': 'Máquinas', '__tratores__': 'Tratores', '__maq_tra__': 'Máq+Tratores', '__empilhadeiras__': 'Empilhadeiras' };
   const sufixo = relTipo && tipoLabel[relTipo] ? ' · ' + tipoLabel[relTipo] : '';
@@ -15017,7 +15035,7 @@ function relgGetBlocosSalvos(operacoes, relTipo) {
   // Filtra grupos compatíveis com o tipo atual:
   // - grupo com tipos[] vazio/ausente = compatível com tudo
   // - grupo com tipos[] = compatível se relTipo está na lista OU lista contém '' (todos)
-  const gruposBatendo = window._relGrupos.filter(g => {
+  const gruposBatendo = fonte.filter(g => {
     if (!g.tipos || !g.tipos.length) return true; // legado sem tipos = compatível
     if (g.tipos.includes('')) return true;          // marcou "Todos"
     if (!relTipo) return g.tipos.includes('');      // análise em "Todos" só bate grupos "Todos"
@@ -15038,7 +15056,7 @@ function relgGetBlocosSalvos(operacoes, relTipo) {
       }
     });
     if (!opsGrupo.length) continue;
-    blocos.push({ id: g.id + sufixo, label: g.nome + sufixo, ops: opsGrupo, emails: g.emails, corpo: g.corpo || '', isGrupo: true });
+    blocos.push({ id: g.id + sufixo, groupId:g.id, label: g.nome + sufixo, ops: opsGrupo, emails: g.emails, corpo: g.corpo || '', isGrupo: true });
   }
   // Operações não cobertas por nenhum grupo
   operacoes.filter(o => !usadas.has(o)).forEach(o => {
@@ -21493,6 +21511,7 @@ function ctaOnShow(){
 
 </script>
 
+<script src="ignis-release.js?v=2026.12.09.1"></script>
 <script src="ignis-multiselect.js?v=20261118b"></script>
 <script src="planejamento2027.js?v=20261207-historico-51a92bf"></script>
 </body>

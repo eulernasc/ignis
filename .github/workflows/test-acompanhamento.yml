@@ -7,6 +7,9 @@ on:
       - 'planejamento2027.css'
       - 'filtros-unificados.css'
       - 'index.html'
+      - 'ignis-release.js'
+      - 'version.json'
+      - 'scripts/test-release-guard.js'
       - 'scripts/test-planejamento2027.js'
       - 'ignis-multiselect.js'
       - 'scripts/test-filtros-multiselect.js'
@@ -16,6 +19,9 @@ on:
     branches: [main]
     paths:
       - 'index.html'
+      - 'ignis-release.js'
+      - 'version.json'
+      - 'scripts/test-release-guard.js'
       - 'scripts/test-firebase-sync.js'
       - 'scripts/test-planejamento2027.js'
       - 'planejamento2027.js'
@@ -50,3 +56,6 @@ jobs:
         run: node scripts/test-filtros-multiselect.js
       - name: Validar ordem de eficiência e BI de frota leve
         run: node scripts/test-relatorio-eficiencia.js
+
+      - name: Validar atualização e proteção de destinatários
+        run: node scripts/test-release-guard.js
