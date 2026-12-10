@@ -4,12 +4,12 @@
 <title>IGNIS LAB | Inteligência Preditiva</title><style>*{box-sizing:border-box}body{margin:0;background:#10161f;color:#e6edf5;font:16px/1.5 system-ui,sans-serif}main{max-width:960px;margin:auto;padding:24px 16px 40px}header{padding:20px 0}h1{font-size:clamp(26px,5vw,40px);margin:8px 0}h2{font-size:20px;margin:0 0 8px}.eyebrow{color:#f5b84a;font-size:13px;font-weight:700;letter-spacing:.12em}p{color:#bac7d6;margin:6px 0 14px}aside,.panel,.metrics article{border:1px solid #344154;background:#192330;border-radius:12px;padding:18px}aside{border-color:#9b6b24}aside strong{color:#ffca72}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.metrics strong{display:block;font-size:28px}.metrics span{font-size:13px;color:#bac7d6}.panel{margin-top:16px}select{display:block;margin:6px 0 18px;padding:10px;background:#10161f;color:#e6edf5;border:1px solid #526079;border-radius:8px;font:inherit;max-width:100%}.record{border-top:1px solid #344154;padding:12px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}.record small{display:block;color:#bac7d6}.record .value{text-align:right;white-space:nowrap}.low{color:#ff9292}.ok{color:#8de1ae}footer{color:#bac7d6}button:focus-visible,select:focus-visible{outline:3px solid #f5b84a}@media(max-width:420px){.record{align-items:flex-start}.metrics{grid-template-columns:1fr 1fr}}
 </style></head>
 <body><main><header><span class="eyebrow">IGNIS / LABORATÓRIO</span><h1>Inteligência Preditiva</h1><p>Ambiente experimental independente</p></header>
-<aside><strong>SIMULAÇÃO • FASE 02</strong><p>Dados integralmente fictícios. Nenhuma conexão com Firebase de produção ou serviços NVIDIA. Os números abaixo são indicadores históricos simulados, não previsões.</p></aside>
+<aside><strong>SIMULAÇÃO • FASE 03/04</strong><p>Dados integralmente fictícios. Nenhuma conexão com Firebase de produção ou serviços NVIDIA. Indicadores históricos e previsões estatísticas simuladas, sem validação operacional.</p></aside>
 <section class="metrics" aria-label="Indicadores"><article><span>Equipamentos</span><strong id="asset-count">–</strong></article><article><span>Registros simulados</span><strong id="row-count">–</strong></article><article><span>Abaixo do limite</span><strong id="below-count">–</strong></article></section>
 <section class="panel"><h2>Histórico sintético</h2><p>Últimos 7 dias do conjunto fictício (06/10 a 12/10/2026).</p>
 <label for="group">Categoria</label><select id="group"><option value="all">Todas</option><option value="pesada">Frota pesada</option><option value="leve">Frota leve</option><option value="maquinas">Máquinas</option></select>
 <div id="records" aria-live="polite"></div></section>
-<section class="panel"><h2>Estado do laboratório</h2><p>Motor preditivo: não integrado. Nemotron: não integrado. Firebase: desconectado. A próxima etapa é a preparação autorizada dos históricos.</p></section></main><script>
+<section class="panel"><h2>Previsão experimental · próximos 7 dias</h2><p>Modelo estatístico de referência, sem Kumo. Corte fictício 13/10/2026; horizonte 14 a 20/10. Sem probabilidades calibradas.</p><div id="forecast" aria-live="polite"></div><h3>Teste retrospectivo sintético</h3><div id="evaluation"></div><p>12 exemplos em duas janelas históricas. Resultados ilustrativos, insuficientes para aprovar uso real.</p></section><section class="panel"><h2>Estado do laboratório</h2><p>Motor de referência: ativo em simulação. Kumo: integração preparada, não executada. Nemotron: não integrado. Firebase: desconectado. A próxima etapa é a preparação autorizada dos históricos.</p></section></main><script>
 const LAB_PROJECT = 'demo-ignis-predictive-lab';
 const LAB_HOST = '127.0.0.1:8088';
 const LIMITS = Object.freeze({pesada:90,leve:93,maquinas:95});
@@ -61,6 +61,137 @@ function summarize(rows) {
   }).sort((a,b)=>a.efficiency-b.efficiency);
 }
 
+// Fase 03: transformador offline. Não contém SDK, URL ou acesso ao banco.
+const MAX_CHUNKS=800;
+const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+function fail(message){throw new Error(message);}
+function series(docs,prefix,version,count){
+  if(!Number.isInteger(count)||count<0||count>MAX_CHUNKS||(count>0&&(typeof version!=='string'||!version)))fail('Manifesto inválido: '+prefix);
+  const rows=[];
+  for(let i=0;i<count;i++){
+    const d=docs.get(prefix+'_'+version+'_'+i);
+    if(!d||d.version!==version||d.chunk!==i||!Array.isArray(d.registros))fail('Chunk ausente ou inconsistente: '+prefix+' '+i);
+    for(const row of d.registros) rows.push(row);
+  }
+  return rows;
+}
+function reconstruct(snapshot){
+  if(snapshot?.source!=='synthetic'||!(snapshot.docs instanceof Map))fail('Somente snapshots sintéticos são permitidos nesta fase.');
+  const d=snapshot.docs.get('dados_v4');
+  if(!d||d._storageVersion!==4||!Number.isInteger(d._abastCount)||d._abastCount<0)fail('Manifesto v4 obrigatório.');
+  const buckets=new Map(),loose=[];
+  function append(r){
+    if(!r||typeof r!=='object')fail('Registro inválido no chunk.');
+    const id=String(r.periodoId||'');
+    if(!id){loose.push(r);return;}
+    if(!buckets.has(id))buckets.set(id,[]);
+    buckets.get(id).push(r);
+  }
+  series(snapshot.docs,'v4_abast',d._abastVersion,d._abastChunks).forEach(append);
+  if(d._abastPatches!==undefined&&!Array.isArray(d._abastPatches))fail('Lista de patches inválida.');
+  for(const patch of d._abastPatches||[]){
+    if(!patch||typeof patch.removed!=='string')fail('Patch inválido.');
+    patch.removed.split('|').filter(Boolean).forEach(id=>buckets.delete(id));
+    series(snapshot.docs,'v4_abpatch',patch.version,patch.chunks).forEach(append);
+  }
+  const rows=[...loose,...Array.from(buckets.values()).flat()];
+  if(rows.length!==d._abastCount)fail('Contagem divergente do manifesto.');
+  const assets=series(snapshot.docs,'v4_maq',d._maqVersion,d._maqChunks);
+  return {source:'synthetic',rows,assets};
+}
+function prepare(history,cutoff){
+  if(history?.source!=='synthetic'||!Array.isArray(history.rows)||!validDate(cutoff))fail('Histórico sintético e data de corte válidos são obrigatórios.');
+  const accepted=[],rejected=[],seen=new Set();
+  const reject=(index,reason)=>rejected.push({index,reason});
+  for(const [i,r] of history.rows.entries()){
+    if(!r||typeof r.id!=='string'||!r.id.startsWith('SIM-')||typeof r.placa!=='string'||!/^SIM-[PLM][0-9]{2}$/.test(r.placa)){reject(i,'identificador_invalido');continue;}
+    if(seen.has(r.id))fail('Identificador de evento duplicado: '+r.id);
+    seen.add(r.id);
+    if(!validDate(r.data)||!validDate(r.availableAt)||r.availableAt<r.data){reject(i,'disponibilidade_temporal_desconhecida');continue;}
+    if(r.data>cutoff||r.availableAt>cutoff){reject(i,'posterior_ao_corte');continue;}
+    if(!['pesada','leve','maquinas'].includes(r.grupo)){reject(i,'categoria_fora_do_escopo');continue;}
+    if(![r.litros,r.horas,r.metaIdeal].every(x=>typeof x==='number'&&Number.isFinite(x)&&x>0)){reject(i,'medicao_invalida');continue;}
+    if(typeof r.operacao!=='string'||!r.operacao.startsWith('Operação fictícia')){reject(i,'operacao_invalida');continue;}
+    accepted.push({source:'synthetic',eventId:r.id,id:r.placa,date:r.data,availableAt:r.availableAt,group:r.grupo,operation:r.operacao,activity:r.horas,liters:r.litros,meta:r.metaIdeal});
+  }
+  accepted.sort((a,b)=>a.date.localeCompare(b.date)||a.eventId.localeCompare(b.eventId));
+  return {cutoff,accepted,rejected,quality:{total:history.rows.length,accepted:accepted.length,rejected:rejected.length,byReason:rejected.reduce((a,r)=>(a[r.reason]=(a[r.reason]||0)+1,a),{})}};
+}
+
+function syntheticSnapshot(){
+  const rows=generateSynthetic().map((r,i)=>({id:'SIM-EVENT-'+i,placa:r.id,data:r.date,availableAt:new Date(Date.parse(r.date)+86400000).toISOString().slice(0,10),periodoId:r.date.slice(0,7),grupo:r.group,operacao:r.operation,litros:r.liters,horas:r.activity,metaIdeal:r.meta}));
+  const assets=[...new Map(rows.map(r=>[r.placa,{placa:r.placa}])).values()];
+  const docs=new Map([
+    ['dados_v4',{_storageVersion:4,_abastVersion:'sim',_abastChunks:2,_abastCount:rows.length,_abastPatches:[],_maqVersion:'sim',_maqChunks:1}],
+    ['v4_abast_sim_0',{version:'sim',chunk:0,registros:rows.slice(0,126)}],
+    ['v4_abast_sim_1',{version:'sim',chunk:1,registros:rows.slice(126)}],
+    ['v4_maq_sim_0',{version:'sim',chunk:0,registros:assets}]
+  ]);
+  return {source:'synthetic',docs};
+}
+
+const HORIZON=7;
+const FEATURE_NAMES=Object.freeze(['group','limit','efficiency7','efficiencyPrior7','delta7','activity7','liters7','observations7']);
+function shift(date,days){return new Date(Date.parse(date)+days*86400000).toISOString().slice(0,10);}
+function range(rows,start,end){return rows.filter(r=>r.date>=start&&r.date<=end);}
+function summaries(rows,start,end){return new Map(summarize(range(rows,start,end)).map(r=>[r.id,r]));}
+function featuresAt(history,cutoff){
+  const rows=prepare(history,cutoff).accepted;
+  // Fixture has one-day ingestion delay. Use two closed seven-day windows ending D-1.
+  const current=summaries(rows,shift(cutoff,-7),shift(cutoff,-1));
+  const prior=summaries(rows,shift(cutoff,-14),shift(cutoff,-8));
+  return [...current.values()].filter(a=>a.count>=5&&prior.get(a.id)?.count>=5&&prior.get(a.id).group===a.group).map(a=>{
+    const p=prior.get(a.id);
+    return {id:a.id,cutoff,group:a.group,limit:LIMITS[a.group],efficiency7:a.efficiency,efficiencyPrior7:p.efficiency,delta7:a.efficiency-p.efficiency,activity7:a.activity,liters7:a.liters,observations7:a.count};
+  }).sort((a,b)=>a.id.localeCompare(b.id));
+}
+function labelAt(history,feature,asOf){
+  const end=shift(feature.cutoff,HORIZON);
+  if(asOf<shift(end,1))return null;
+  const rows=prepare(history,asOf).accepted;
+  const a=summaries(rows,shift(feature.cutoff,1),end).get(feature.id);
+  if(!a||a.count<5||a.group!==feature.group)return null;
+  return {actual:a.efficiency,target:a.efficiency<feature.limit?'yes':'no',labelAvailableAt:shift(end,1)};
+}
+function baseline(f,method='trend'){
+  if(!['trend','persistence'].includes(method))throw new Error('Modelo desconhecido');
+  const predicted=Math.max(0,f.efficiency7+(method==='trend'?f.delta7:0));
+  return {id:f.id,model:method,cutoff:f.cutoff,horizon:HORIZON,predicted,alert:predicted<f.limit,probability:null};
+}
+function contextAt(history,cutoff){
+  const result=[];
+  // Nonoverlapping labels by cutoff (seven days), only known at scoring time.
+  for(let date='2026-09-15';shift(date,HORIZON+1)<=cutoff;date=shift(date,7)){
+    for(const f of featuresAt(history,date)){
+      const l=labelAt(history,f,cutoff);if(l)result.push({...f,...l});
+    }
+  }
+  return result;
+}
+function scoreMetrics(pairs){
+  let tp=0,fp=0,fn=0,tn=0,absolute=0;
+  for(const p of pairs){
+    if(p.alert&&p.target==='yes')tp++;else if(p.alert)fp++;else if(p.target==='yes')fn++;else tn++;
+    absolute+=Math.abs(p.predicted-p.actual);
+  }
+  return {n:pairs.length,tp,fp,fn,tn,precision:tp+fp?tp/(tp+fp):null,recall:tp+fn?tp/(tp+fn):null,mae:pairs.length?absolute/pairs.length:null};
+}
+function backtest(history,cutoffs=['2026-09-28','2026-10-05'],asOf='2026-10-13'){
+  const all={trend:[],persistence:[]};
+  for(const cutoff of cutoffs){
+    for(const f of featuresAt(history,cutoff)){
+      const l=labelAt(history,f,asOf);if(!l)continue;
+      for(const method of Object.keys(all))all[method].push({...baseline(f,method),...l});
+    }
+  }
+  return Object.fromEntries(Object.entries(all).map(([k,pairs])=>[k,{pairs,metrics:scoreMetrics(pairs)}]));
+}
+function demoForecast(){
+  const history=reconstruct(syntheticSnapshot());
+  const cutoff='2026-10-13';
+  return {cutoff,rows:featuresAt(history,cutoff).map(f=>({...f,...baseline(f)})).sort((a,b)=>a.predicted-a.limit-(b.predicted-b.limit)),evaluation:backtest(history)};
+}
+
 const rows=generateSynthetic();
 const recent=rows.filter(r=>r.date>='2026-10-06');
 const select=document.getElementById('group');
@@ -86,5 +217,25 @@ function render(){
   }
 }
 select.addEventListener('change',render);render();
+
+function renderForecast(){
+  const demo=demoForecast(),out=document.getElementById('forecast'),ev=document.getElementById('evaluation');
+  out.replaceChildren();ev.replaceChildren();
+  for(const f of demo.rows.filter(r=>select.value==='all'||r.group===select.value)){
+    const article=document.createElement('article');article.className='record';
+    const left=document.createElement('div'),right=document.createElement('div');
+    const id=document.createElement('strong'),detail=document.createElement('small'),pred=document.createElement('strong'),status=document.createElement('small');
+    id.textContent=f.id;detail.textContent='Últimos 7 dias: '+format(f.efficiency7)+'% · limite '+f.limit+'%';
+    pred.textContent=format(f.predicted)+'%';pred.className=f.alert?'low':'ok';status.textContent=f.alert?'Abaixo do limite previsto':'Dentro do limite previsto';
+    right.className='value';left.append(id,detail);right.append(pred,status);article.append(left,right);out.append(article);
+  }
+  for(const [method,r] of Object.entries(demo.evaluation)){
+    const m=r.metrics,el=document.createElement('p');
+    const pct=x=>x===null?'N/D':format(x*100)+'%';
+    el.textContent=(method==='trend'?'Tendência':'Persistência')+': erro médio '+format(m.mae)+' p.p. | precisão '+pct(m.precision)+' | recall '+pct(m.recall)+' | n='+m.n;
+    ev.append(el);
+  }
+}
+select.addEventListener('change',renderForecast);renderForecast();
 
 </script></body></html>
