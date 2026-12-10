@@ -3,7 +3,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function profilePath() { return /databases/$(database)/documents/ignis_profiles/$(request.auth.uid); }
     function active() {
-      return request.auth != null && exists(profilePath()) && get(profilePath()).data.active == true && get(profilePath()).data.role in ['adm','admin','usuario'];
+      return request.auth != null && exists(profilePath()) && get(profilePath()).data.active == true && get(profilePath()).data.role in ['adm','admin','usuario'] && get(profilePath()).data.get('mustChangePassword',false) == false;
     }
     function reportReader() {
       return request.auth != null && exists(profilePath()) && get(profilePath()).data.active == true && get(profilePath()).data.role == 'report';
@@ -29,12 +29,16 @@ service cloud.firestore {
         request.resource.data.role in ['admin','usuario'] &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome','perms','role','active']) &&
         request.resource.data.nome is string && request.resource.data.perms is list && request.resource.data.active is bool;
+      allow update: if request.auth != null && uid == request.auth.uid && resource.data.active == true &&
+        resource.data.role in ['admin','usuario'] && resource.data.get('mustChangePassword',false) == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChangePassword']) &&
+        request.resource.data.mustChangePassword == false;
       allow create: if master() && uid != request.auth.uid && !uid.matches('ignis_.*') &&
-        request.resource.data.keys().hasAll(['login','nome','role','perms','active']) &&
-        request.resource.data.keys().hasOnly(['login','nome','role','perms','active']) &&
+        request.resource.data.keys().hasAll(['login','nome','role','perms','active','mustChangePassword']) &&
+        request.resource.data.keys().hasOnly(['login','nome','role','perms','active','mustChangePassword']) &&
         request.resource.data.login is string && request.resource.data.login.matches('[^@ ]+@[^@ ]+\\.[^@ ]+') &&
         request.resource.data.nome is string && request.resource.data.perms is list &&
-        request.resource.data.role in ['admin','usuario'] && request.resource.data.active == true;
+        request.resource.data.role in ['admin','usuario'] && request.resource.data.active == true && request.resource.data.mustChangePassword == true;
       allow delete: if false;
     }
     match /ignis_auth_aliases/{loginHash} { allow get: if true; allow list,write: if false; }

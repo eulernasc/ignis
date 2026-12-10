@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- IGNIS v46 · correção de travamento Motoristas PX + cache de nomes + renderização única -->
-<meta name="ignis-build" content="2026.12.10.3">
+<meta name="ignis-build" content="2026.12.10.4">
 <title>IGNIS — Gestão Inteligente de Frotas e Equipamentos | v2026.12.09.2</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff6b2c'/%3E%3Cpath d='M36 9c1 8-4 11-7 15-3 4-5 8-2 14 2-4 5-6 9-8-1 8 5 11 5 17 6-4 9-10 8-17-1-10-7-17-13-21Z' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,7 +15,7 @@
 <script async src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script type="module" async>
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import {createIgnisAuth} from "./security/spark-auth.js?v=20261210c";
+import {createIgnisAuth} from "./security/spark-auth.js?v=20261210d";
 import {createCaseStore} from "./security/spark-cases.js?v=20261124";
 import { getFirestore, initializeFirestore, memoryLocalCache, collection, query, where, documentId, getDocs, getDocsFromCache, doc, setDoc, getDoc, getDocFromServer, getDocFromCache, deleteDoc, writeBatch, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
@@ -3014,6 +3014,18 @@ input[type="checkbox"]:indeterminate{background:rgba(233,95,50,.2);border-color:
           <input class="login-input" id="ignis-login-email" type="email" autocomplete="email" placeholder="E-mail da sua conta" onkeydown="if(event.key==='Enter')loginEntrar()">
         </div>
         <button class="login-btn" onclick="loginEntrar()">Entrar</button>
+      </div>
+      <div id="login-first-password" style="display:none">
+        <h2 style="font-size:21px;margin:0 0 10px">Crie sua nova senha</h2>
+        <p style="font-size:13px;color:var(--text2);margin:0 0 18px;line-height:1.6">Este é seu primeiro acesso. Substitua a senha temporária por uma senha pessoal para continuar.</p>
+        <label class="login-label" for="first-current-pass">Senha atual</label>
+        <input class="login-input" type="password" id="first-current-pass" autocomplete="current-password" placeholder="Senha temporária ou atual">
+        <label class="login-label" for="first-new-pass">Nova senha</label>
+        <input class="login-input" type="password" id="first-new-pass" autocomplete="new-password" placeholder="Mínimo de 8 caracteres">
+        <label class="login-label" for="first-confirm-pass">Confirmar nova senha</label>
+        <input class="login-input" type="password" id="first-confirm-pass" autocomplete="new-password" placeholder="Repita a nova senha" onkeydown="if(event.key==='Enter')loginSalvarPrimeiraSenha()">
+        <button class="login-btn" id="first-save-pass" onclick="loginSalvarPrimeiraSenha()">Alterar senha e entrar</button>
+        <button class="btn btn-secondary" id="first-exit-pass" style="width:100%;margin-top:10px" onclick="loginSair()">Sair</button>
       </div>
       <!-- Modo: primeiro acesso (cria ADM) -->
       <div id="login-setup" style="display:none">
@@ -6854,7 +6866,7 @@ async function loginInit(){
   try{
     const auth=await ignisAwaitAuth();
     const profile=await auth.restore();
-    if(profile&&!window._authUser){window._authUser=profile;loginEntrarApp();}
+    if(profile&&!window._authUser)loginContinuarPerfil(profile);
   }catch(e){mostrarLoginErro(e.message||'Não foi possível restaurar a sessão.');}
   finally{window.__ignisAuthInit=false;if(btn)btn.disabled=false;}
 }
@@ -6873,9 +6885,8 @@ async function loginEntrar(){
     const auth=await ignisAwaitAuth();
     const profile=await auth.login(login,password,email);
     ignisRemoveLegacyCredentials();
-    window._authUser=profile;
     field.value='';
-    loginEntrarApp();
+    loginContinuarPerfil(profile,password);
   }catch(e){
     if(e.code==='IGNIS_EMAIL_REQUIRED'){
       document.getElementById('ignis-login-email-box').hidden=false;
@@ -6883,6 +6894,43 @@ async function loginEntrar(){
     }
     mostrarLoginErro(e.code==='auth/invalid-credential'?'Usuário, e-mail ou senha não conferem no Firebase.':(e.message||'Não foi possível entrar.'));
   }finally{window.__ignisLoginInFlight=false;btn.disabled=false;btn.textContent='Entrar';}
+}
+
+function loginContinuarPerfil(profile,currentPassword=''){
+  if(profile.mustChangePassword){
+    window._authUser=null;
+    document.getElementById('login-form').style.display='none';
+    document.getElementById('login-first-password').style.display='block';
+    document.getElementById('first-current-pass').value=currentPassword;
+    document.getElementById('first-new-pass').value='';
+    document.getElementById('first-confirm-pass').value='';
+    document.getElementById('login-error').style.display='none';
+    document.getElementById(currentPassword?'first-new-pass':'first-current-pass').focus();
+    return;
+  }
+  window._authUser=profile;
+  loginEntrarApp();
+}
+async function loginSalvarPrimeiraSenha(){
+  if(window.__ignisFirstPasswordSaving)return;
+  const current=document.getElementById('first-current-pass');
+  const next=document.getElementById('first-new-pass');
+  const confirm=document.getElementById('first-confirm-pass');
+  if(!current.value){mostrarLoginErro('Informe a senha atual.');return;}
+  if(next.value.length<8){mostrarLoginErro('A nova senha deve ter pelo menos 8 caracteres.');return;}
+  if(next.value===current.value){mostrarLoginErro('Escolha uma senha diferente da atual.');return;}
+  if(next.value!==confirm.value){mostrarLoginErro('As senhas não coincidem.');return;}
+  const btn=document.getElementById('first-save-pass'),exit=document.getElementById('first-exit-pass');
+  window.__ignisFirstPasswordSaving=true;btn.disabled=true;exit.disabled=true;
+  document.getElementById('login-error').style.display='none';
+  try{
+    const profile=await (await ignisAwaitAuth()).changeFirstPassword(current.value,next.value);
+    current.value='';next.value='';confirm.value='';
+    loginContinuarPerfil(profile);
+  }catch(e){
+    if(e.passwordChanged){current.value=next.value;next.value='';confirm.value='';}
+    mostrarLoginErro(e.code==='auth/invalid-credential'?'Senha atual incorreta.':(e.message||'Não foi possível alterar a senha.'));
+  }finally{window.__ignisFirstPasswordSaving=false;btn.disabled=false;exit.disabled=false;}
 }
 
 function mostrarLoginErro(msg) {
@@ -6904,6 +6952,9 @@ function toggleSenhaLogin() {
 }
 
 function loginEntrarApp() {
+  if(!window._authUser||window._authUser.mustChangePassword)return;
+  document.getElementById('login-first-password').style.display='none';
+  document.getElementById('login-form').style.display='';
   document.getElementById('login-screen').style.display = 'none';
   const u = window._authUser;
   // Atualiza info do usuário na sidebar

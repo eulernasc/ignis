@@ -1,7 +1,7 @@
-import {getAuth, initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, deleteUser, setPersistence, browserSessionPersistence, signInWithEmailAndPassword, signOut}
+import {getAuth, initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, deleteUser, updatePassword, reauthenticateWithCredential, EmailAuthProvider, setPersistence, browserSessionPersistence, signInWithEmailAndPassword, signOut}
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import {initializeApp, deleteApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
-import {doc, getDocFromServer, getDocsFromServer, collection, setDoc}
+import {doc, getDocFromServer, getDocsFromServer, collection, setDoc, updateDoc}
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 export async function loginHash(login){
@@ -19,7 +19,7 @@ export function createIgnisAuth(app,db){
     if(!p||p.active!==true||!p.login||!['adm','admin','usuario'].includes(p.role)){
       throw new Error('Conta sem acesso ativo ao IGNIS.');
     }
-    return {id:p.login,nome:p.nome||p.login,role:p.role,perms:Array.isArray(p.perms)?p.perms:[],uid:user.uid};
+    return {id:p.login,nome:p.nome||p.login,role:p.role,perms:Array.isArray(p.perms)?p.perms:[],uid:user.uid,mustChangePassword:p.mustChangePassword===true};
   }
   async function login(username,password,emailHint=''){
     const normalized=String(username||'').trim().toLowerCase();
@@ -65,7 +65,7 @@ export function createIgnisAuth(app,db){
       secondaryAuth=initializeAuth(secondary,{persistence:inMemoryPersistence});
       created=(await createUserWithEmailAndPassword(secondaryAuth,login,password)).user;
       const ref=doc(db,'ignis_profiles',created.uid);
-      const profile={login,nome:String(nome||login),role,perms:[...new Set(perms)],active:true};
+      const profile={login,nome:String(nome||login),role,perms:[...new Set(perms)],active:true,mustChangePassword:true};
       try{
         await setDoc(ref,profile);
       }catch(writeError){
@@ -78,7 +78,7 @@ export function createIgnisAuth(app,db){
           throw writeError;
         }
         const saved=snapshot.data();
-        if(saved.login!==login||saved.role!==role||saved.active!==true)
+        if(saved.login!==login||saved.role!==role||saved.active!==true||saved.mustChangePassword!==true)
           throw new Error('Perfil criado com dados divergentes. Verifique no Firebase.');
       }
       return {uid:created.uid,login};
@@ -87,5 +87,23 @@ export function createIgnisAuth(app,db){
       await deleteApp(secondary);
     }
   }
-  return {login,restore,createAccount,logout:()=>signOut(auth),auth};
+  async function changeFirstPassword(currentPassword,newPassword){
+    const user=auth.currentUser;
+    const profile=await loadProfile(user);
+    if(!profile.mustChangePassword)return profile;
+    if(!user.email||!currentPassword||typeof newPassword!=='string'||newPassword.length<8||newPassword===currentPassword)
+      throw new Error('Informe uma nova senha válida e diferente da atual.');
+    await reauthenticateWithCredential(user,EmailAuthProvider.credential(user.email,currentPassword));
+    await updatePassword(user,newPassword);
+    try{
+      await updateDoc(doc(db,'ignis_profiles',user.uid),{mustChangePassword:false});
+      const updated=await loadProfile(user);
+      if(updated.mustChangePassword)throw new Error('Alteração ainda não confirmada.');
+      return updated;
+    }catch(cause){
+      const error=new Error('A senha foi alterada, mas não foi possível confirmar o primeiro acesso. Use a nova senha como senha atual para tentar novamente.');
+      error.passwordChanged=true;throw error;
+    }
+  }
+  return {login,restore,createAccount,changeFirstPassword,logout:()=>signOut(auth),auth};
 }
