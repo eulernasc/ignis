@@ -133,5 +133,30 @@ function evaluate(input,today){
  return {status:'preliminary',historicallyVerified:false,holdoutPreviouslyInspected:true,counts,split,threshold,calibrationGate:!!candidates.length,development:{prevalence:{train:train.filter(r=>r.y).length/train.length,calibration:cal.filter(r=>r.y).length/cal.length,test:test.filter(r=>r.y).length/test.length},standard:standardChoice,balanced:weightedChoice,selected:selected.name,ranking:{standard:ranking(testScores),balanced:ranking(weightedTest)},metrics:{standard:metrics(testScores,r=>r.score>=standardChoice.threshold),balanced:metrics(weightedTest,r=>r.score>=weightedChoice.threshold),selected:metrics(selected.rows,r=>r.score>=selected.choice.threshold)}},metrics:{persistence:metrics(test,r=>r.persist),trend:metrics(test,r=>r.trend),logisticDefault:metrics(testScores,r=>r.score>=.5),logisticAdjusted:metrics(testScores,r=>r.score>=threshold)}};
 
 }
+// Explicitly minimized dataset. Dates become relative day offsets; no names, plates,
+// operation, fuel, raw liters, mileage, or activity feature leave the page.
+const EXPORT_FEATURES=Object.freeze(['margin','delta','prior_margin','age','gap','duration','prior_duration','heavy','light','history_count','history_mean','history_volatility','history_weighted','history_low_fraction','history_min','history_max','margin_vs_history']);
+function privatePackage(input,today){
+ const {cases}=prepare(input,today),dates=[...new Set(cases.map(r=>r.cut))].sort((a,b)=>a-b);
+ if(dates.length<8)throw Error('Datas insuficientes');
+ const origin=dates[0],calStart=dates[Math.floor(dates.length*.55)],testStart=dates[Math.floor(dates.length*.78)];
+ const splits={train:cases.filter(r=>r.cut<calStart&&r.labelAvailable<calStart),calibration:cases.filter(r=>r.cut>=calStart&&r.cut<testStart&&r.labelAvailable<testStart),test:cases.filter(r=>r.cut>=testStart)};
+ for(const [name,rows] of Object.entries(splits))if(rows.length<(name==='train'?50:20)||new Set(rows.map(r=>r.y)).size<2)throw Error('Amostras insuficientes');
+ const pack=rows=>rows.map(r=>({cut:r.cut-origin,available:r.labelAvailable-origin,x:r.enriched.filter((_,i)=>i!==7).map(v=>Math.round(v*1000)/1000),y:r.y}));
+ return {schema:'ignis-private-kumo-v1',source:'current_snapshot_only',historicallyVerified:false,holdoutPreviouslyInspected:true,horizon:7,features:[...EXPORT_FEATURES],splits:Object.fromEntries(Object.entries(splits).map(([k,v])=>[k,pack(v)]))};
+}
+root.ignisBuildPrivateKumoPackage=privatePackage;
+root.ignisExportPrivateKumo=function(){
+ const out=document.getElementById('predictive-export-status');if(!out)return;
+ if(root._authUser?.role!=='adm'||root._dadosCarregados!==true||root._ignisSyncConflict||root._ignisMaintenanceState?.active){out.textContent='Confirme a sincronização e a sessão ADM Master.';return;}
+ if(!confirm('Este arquivo contém indicadores derivados de dados corporativos, sem placas ou nomes. Gere somente se autorizado pela empresa e mantenha em dispositivo corporativo aprovado. Não envie ao GitHub, ChatGPT, NVIDIA ou outros serviços. Continuar?'))return;
+ try{
+   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   const data=privatePackage(state,today);
+   const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+   const link=document.createElement('a');link.href=url;link.download='ignis-kumo-privado.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   out.textContent='Pacote local gerado. Contém dados derivados confidenciais: mantenha apenas no ambiente autorizado. Nenhum envio externo foi realizado.';
+ }catch(e){out.textContent='Pacote não gerado: amostras insuficientes ou base indisponível.';}
+};
 root.ignisEvaluateRealModels=evaluate;
 })(typeof window==='undefined'?globalThis:window);
