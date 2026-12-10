@@ -52,6 +52,8 @@ jobs:
         run: node scripts/test-firebase-sync.js
       - name: Confirmar que o Dashboard não sofreu alterações
         run: node scripts/test-dashboard-intacto.js
+      - name: Validar isolamento e sintaxe do IGNIS LAB
+        run: node scripts/test-predictive-publication.js
       - name: Validar seleção múltipla do Acompanhamento
         run: node scripts/test-filtros-multiselect.js
       - name: Validar ordem de eficiência e BI de frota leve
