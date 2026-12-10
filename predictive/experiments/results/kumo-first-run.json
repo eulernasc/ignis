@@ -1,0 +1,158 @@
+{
+  "source": "synthetic",
+  "model": "NVIDIA Kumo Tabular small",
+  "sdm": "0.2.1",
+  "device": "cpu",
+  "threshold": 0.5,
+  "calibrated": false,
+  "elapsed_seconds": 2.532,
+  "metrics": {
+    "kumo": {
+      "n": 12,
+      "tp": 2,
+      "fp": 0,
+      "fn": 4,
+      "tn": 6,
+      "precision": 1,
+      "recall": 0.3333333333333333,
+      "accuracy": 0.6666666666666666
+    },
+    "trend": {
+      "n": 12,
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "tn": 6,
+      "precision": 1,
+      "recall": 1,
+      "accuracy": 1
+    },
+    "persistence": {
+      "n": 12,
+      "tp": 5,
+      "fp": 0,
+      "fn": 1,
+      "tn": 6,
+      "precision": 1,
+      "recall": 0.8333333333333334,
+      "accuracy": 0.9166666666666666
+    }
+  },
+  "brier_kumo": 0.16770260367228818,
+  "rows": [
+    {
+      "id": "SIM-L01",
+      "target": "yes",
+      "trend": true,
+      "persistence": false,
+      "cutoff": "2026-09-28",
+      "probability": 0.25767281651496887,
+      "kumo": false
+    },
+    {
+      "id": "SIM-L02",
+      "target": "no",
+      "trend": false,
+      "persistence": false,
+      "cutoff": "2026-09-28",
+      "probability": 0.17259004712104797,
+      "kumo": false
+    },
+    {
+      "id": "SIM-M01",
+      "target": "yes",
+      "trend": true,
+      "persistence": true,
+      "cutoff": "2026-09-28",
+      "probability": 0.39124324917793274,
+      "kumo": false
+    },
+    {
+      "id": "SIM-M02",
+      "target": "no",
+      "trend": false,
+      "persistence": false,
+      "cutoff": "2026-09-28",
+      "probability": 0.27420973777770996,
+      "kumo": false
+    },
+    {
+      "id": "SIM-P01",
+      "target": "yes",
+      "trend": true,
+      "persistence": true,
+      "cutoff": "2026-09-28",
+      "probability": 0.19640804827213287,
+      "kumo": false
+    },
+    {
+      "id": "SIM-P02",
+      "target": "no",
+      "trend": false,
+      "persistence": false,
+      "cutoff": "2026-09-28",
+      "probability": 0.13549770414829254,
+      "kumo": false
+    },
+    {
+      "id": "SIM-L01",
+      "target": "yes",
+      "trend": true,
+      "persistence": true,
+      "cutoff": "2026-10-05",
+      "probability": 0.48139050602912903,
+      "kumo": false
+    },
+    {
+      "id": "SIM-L02",
+      "target": "no",
+      "trend": false,
+      "persistence": false,
+      "cutoff": "2026-10-05",
+      "probability": 0.031485628336668015,
+      "kumo": false
+    },
+    {
+      "id": "SIM-M01",
+      "target": "yes",
+      "trend": true,
+      "persistence": true,
+      "cutoff": "2026-10-05",
+      "probability": 0.8789986968040466,
+      "kumo": true
+    },
+    {
+      "id": "SIM-M02",
+      "target": "no",
+      "trend": false,
+      "persistence": false,
+      "cutoff": "2026-10-05",
+      "probability": 0.054067205637693405,
+      "kumo": false
+    },
+    {
+      "id": "SIM-P01",
+      "target": "yes",
+      "trend": true,
+      "persistence": true,
+      "cutoff": "2026-10-05",
+      "probability": 0.8157132267951965,
+      "kumo": true
+    },
+    {
+      "id": "SIM-P02",
+      "target": "no",
+      "trend": false,
+      "persistence": false,
+      "cutoff": "2026-10-05",
+      "probability": 0.015017082914710045,
+      "kumo": false
+    }
+  ],
+  "provenance": {
+    "run_id": 48580356572,
+    "job_id": 149272080731,
+    "commit": "a298ffd8dc1c4c9789892b20ad4340d4784b2693"
+  },
+  "roc_auc_descriptive": 0.9444444444444444
+}
