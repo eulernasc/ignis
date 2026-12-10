@@ -1,6 +1,7 @@
-import {getAuth, setPersistence, browserSessionPersistence, signInWithEmailAndPassword, signOut}
+import {getAuth, initializeAuth, inMemoryPersistence, createUserWithEmailAndPassword, deleteUser, setPersistence, browserSessionPersistence, signInWithEmailAndPassword, signOut}
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-import {doc, getDocFromServer}
+import {initializeApp, deleteApp} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import {doc, getDocFromServer, getDocsFromServer, collection, setDoc}
   from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 export async function loginHash(login){
@@ -34,7 +35,10 @@ export function createIgnisAuth(app,db){
     catch(e){if(!alias.exists()&&remembered&&!emailHint&&e.code==='auth/invalid-credential'){try{localStorage.removeItem('ignis_auth_email_'+hash);}catch(_){}const err=new Error('Confirme o e-mail cadastrado no Firebase.');err.code='IGNIS_EMAIL_REQUIRED';throw err;}throw e;}
     try{
       const profile=await loadProfile(credential.user);
-      if(profile.id!==normalized||!credential.user.uid.startsWith('ignis_')||!hash.startsWith(credential.user.uid.slice(6)))throw new Error('O login não corresponde à conta autenticada.');
+      const legacy=credential.user.uid.startsWith('ignis_');
+      const identityMatches=legacy?hash.startsWith(credential.user.uid.slice(6)):
+        String(credential.user.email||'').toLowerCase()===normalized;
+      if(profile.id!==normalized||!identityMatches)throw new Error('O login não corresponde à conta autenticada.');
       if(!alias.exists()){try{localStorage.setItem('ignis_auth_email_'+hash,email);}catch(e){}}
       return profile;
     }catch(e){await signOut(auth);throw e;}
@@ -45,5 +49,43 @@ export function createIgnisAuth(app,db){
     try{return await loadProfile(auth.currentUser);}
     catch(e){await signOut(auth);throw e;}
   }
-  return {login,restore,logout:()=>signOut(auth),auth};
+  // A autenticação auxiliar nunca substitui a sessão principal do ADM Master.
+  async function createAccount({login,nome,role,perms,password}){
+    const master=await loadProfile(auth.currentUser);
+    if(master.role!=='adm')throw new Error('Somente o ADM Master pode criar usuários.');
+    login=String(login||'').trim().toLowerCase();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login)||String(password||'').length<8||
+       !['admin','usuario'].includes(role)||!Array.isArray(perms))throw new Error('Dados de cadastro inválidos.');
+    const profiles=await getDocsFromServer(collection(db,'ignis_profiles'));
+    if(profiles.docs.some(d=>String(d.data().login||'').toLowerCase()===login))
+      throw new Error('Este login já está cadastrado.');
+    const secondary=initializeApp(app.options,'ignis-provision-'+crypto.randomUUID());
+    let secondaryAuth,created;
+    try{
+      secondaryAuth=initializeAuth(secondary,{persistence:inMemoryPersistence});
+      created=(await createUserWithEmailAndPassword(secondaryAuth,login,password)).user;
+      const ref=doc(db,'ignis_profiles',created.uid);
+      const profile={login,nome:String(nome||login),role,perms:[...new Set(perms)],active:true};
+      try{
+        await setDoc(ref,profile);
+      }catch(writeError){
+        // Em falha ambígua, confirmar o estado antes de apagar a conta.
+        let snapshot;
+        try{snapshot=await getDocFromServer(ref);}
+        catch(_){throw new Error('Não foi possível confirmar o perfil na nuvem. Verifique o cadastro no Firebase antes de repetir.');}
+        if(!snapshot.exists()){
+          try{await deleteUser(created);}catch(_){throw new Error('Cadastro incompleto. O perfil não foi salvo e a conta precisa ser revisada no Firebase.');}
+          throw writeError;
+        }
+        const saved=snapshot.data();
+        if(saved.login!==login||saved.role!==role||saved.active!==true)
+          throw new Error('Perfil criado com dados divergentes. Verifique no Firebase.');
+      }
+      return {uid:created.uid,login};
+    }finally{
+      if(secondaryAuth)try{await signOut(secondaryAuth);}catch(_){}
+      await deleteApp(secondary);
+    }
+  }
+  return {login,restore,createAccount,logout:()=>signOut(auth),auth};
 }

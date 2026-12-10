@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- IGNIS v46 · correção de travamento Motoristas PX + cache de nomes + renderização única -->
-<meta name="ignis-build" content="2026.12.10.2">
+<meta name="ignis-build" content="2026.12.10.3">
 <title>IGNIS — Gestão Inteligente de Frotas e Equipamentos | v2026.12.09.2</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff6b2c'/%3E%3Cpath d='M36 9c1 8-4 11-7 15-3 4-5 8-2 14 2-4 5-6 9-8-1 8 5 11 5 17 6-4 9-10 8-17-1-10-7-17-13-21Z' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,7 +15,7 @@
 <script async src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script type="module" async>
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import {createIgnisAuth} from "./security/spark-auth.js?v=20261124b";
+import {createIgnisAuth} from "./security/spark-auth.js?v=20261210c";
 import {createCaseStore} from "./security/spark-cases.js?v=20261124";
 import { getFirestore, initializeFirestore, memoryLocalCache, collection, query, where, documentId, getDocs, getDocsFromCache, doc, setDoc, getDoc, getDocFromServer, getDocFromCache, deleteDoc, writeBatch, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
@@ -7115,7 +7115,26 @@ async function authRenderUsuarios(usersOverride) {
   }).join('');
 }
 
-function abrirModalNovoUsuario(){showToast('Novas contas devem ser provisionadas no Firebase.','info');}
+function abrirModalNovoUsuario(){
+  if(window._authUser?.role!=='adm')return;
+  document.getElementById('modal-usuario-title').textContent='Novo Usuário';
+  document.getElementById('edit-user-id').value='';
+  const login=document.getElementById('user-field-login');
+  login.value='';login.disabled=false;login.type='email';login.placeholder='E-mail de login';
+  document.getElementById('user-field-nome').value='';
+  for(const key of ['user-field-senha','user-field-senha2']){
+    const input=document.getElementById(key);input.value='';input.disabled=false;
+    input.closest('.form-group').style.display='';
+    input.placeholder=key==='user-field-senha'?'Mínimo de 8 caracteres':'Repita a senha';
+  }
+  document.querySelectorAll('#modal-usuario [data-perm]').forEach(cb=>cb.checked=false);
+  document.getElementById('user-field-admin').checked=false;
+  authAtualizarControlePermissaoFinanceiro();
+  authAtualizarControlePermissaoGerenciarMotoristas();
+  authAtualizarControlesPermissoesMotoristasAcoes();
+  document.getElementById('user-modal-error').style.display='none';
+  document.getElementById('modal-usuario').classList.add('open');
+}
 async function abrirModalEditarUsuario(id){
   if(window._authUser?.role!=='adm')return;
   const users=await authCarregarUsuarios();
@@ -7123,6 +7142,7 @@ async function abrirModalEditarUsuario(id){
   if(!u||u.role==='adm'||u.uid===window._authUser.uid){showToast('Perfil protegido ou indisponível.','error');return;}
   document.getElementById('modal-usuario-title').textContent='Editar Usuário';
   document.getElementById('edit-user-id').value=id;
+  document.getElementById('user-field-login').type='text';
   document.getElementById('user-field-login').value=id;
   document.getElementById('user-field-login').disabled=true;
   document.getElementById('user-field-nome').value=u.nome||'';
@@ -7148,9 +7168,10 @@ async function salvarUsuario(){
   const id=document.getElementById('edit-user-id').value;
   const err=document.getElementById('user-modal-error');
   const btn=document.querySelector('#modal-usuario button[onclick="salvarUsuario()"]');
-  if(!id||window._ignisProfileSaving)return;
+  if(window._ignisProfileSaving)return;
   err.style.display='none';
-  const nome=document.getElementById('user-field-nome').value.trim()||id;
+  const login=id||document.getElementById('user-field-login').value.trim().toLowerCase();
+  const nome=document.getElementById('user-field-nome').value.trim()||login;
   const boxes=[...document.querySelectorAll('#modal-usuario [data-perm]')];
   const perms=boxes.filter(cb=>cb.checked).map(cb=>cb.dataset.perm);
   if(perms.some(p=>p.startsWith('motoristas_'))&&!perms.includes('motoristas'))perms.push('motoristas');
@@ -7158,14 +7179,25 @@ async function salvarUsuario(){
   const role=document.getElementById('user-field-admin').checked?'admin':'usuario';
   window._ignisProfileSaving=true;if(btn)btn.disabled=true;
   try{
-    const users=await window.fbLoadUsers();
-    const u=users[id];
-    if(!u||u.role==='adm')throw new Error('Perfil protegido ou indisponível.');
-    await window.fbUpdateUserProfile(u.uid,id,{nome,role,perms},boxes.map(cb=>cb.dataset.perm));
+    if(!id){
+      const senha=document.getElementById('user-field-senha').value;
+      const confirmacao=document.getElementById('user-field-senha2').value;
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login))throw new Error('Informe um e-mail válido para o login.');
+      if(senha.length<8)throw new Error('A senha deve ter pelo menos 8 caracteres.');
+      if(senha!==confirmacao)throw new Error('As senhas não coincidem.');
+      await window.ignisSecureAuth.createAccount({login,nome,role,perms,password:senha});
+      document.getElementById('user-field-senha').value='';
+      document.getElementById('user-field-senha2').value='';
+    }else{
+      const users=await window.fbLoadUsers();
+      const u=users[id];
+      if(!u||u.role==='adm')throw new Error('Perfil protegido ou indisponível.');
+      await window.fbUpdateUserProfile(u.uid,id,{nome,role,perms},boxes.map(cb=>cb.dataset.perm));
+    }
     fecharModalUsuario();
-    showToast('Permissões salvas com sucesso! O usuário deve entrar novamente.','success');
+    showToast(id?'Permissões salvas com sucesso! O usuário deve entrar novamente.':'Usuário criado com sucesso!','success');
     await authRenderUsuarios();
-  }catch(e){err.textContent='Não foi possível salvar as permissões: '+(e.message||'Erro desconhecido');err.style.display='block';}
+  }catch(e){err.textContent='Não foi possível salvar o usuário: '+(e.message||'Erro desconhecido');err.style.display='block';}
   finally{window._ignisProfileSaving=false;if(btn)btn.disabled=false;}
 }
 async function confirmarExcluirUsuario(id){showToast('Gerenciamento legado desativado. Utilize o Firebase.','info');}

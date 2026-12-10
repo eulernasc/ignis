@@ -29,7 +29,13 @@ service cloud.firestore {
         request.resource.data.role in ['admin','usuario'] &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome','perms','role','active']) &&
         request.resource.data.nome is string && request.resource.data.perms is list && request.resource.data.active is bool;
-      allow create,delete: if false;
+      allow create: if master() && uid != request.auth.uid && !uid.matches('ignis_.*') &&
+        request.resource.data.keys().hasAll(['login','nome','role','perms','active']) &&
+        request.resource.data.keys().hasOnly(['login','nome','role','perms','active']) &&
+        request.resource.data.login is string && request.resource.data.login.matches('[^@ ]+@[^@ ]+\\.[^@ ]+') &&
+        request.resource.data.nome is string && request.resource.data.perms is list &&
+        request.resource.data.role in ['admin','usuario'] && request.resource.data.active == true;
+      allow delete: if false;
     }
     match /ignis_auth_aliases/{loginHash} { allow get: if true; allow list,write: if false; }
     match /ignis_security/{id} { allow get: if active() && id=='config'; allow list,write: if false; }
