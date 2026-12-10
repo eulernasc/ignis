@@ -17,4 +17,23 @@ jobs:
         with:
           node-version: '22'
       - run: node --check predictive/lab.mjs
-      - run: node --test predictive/tests/lab.test.mjs
+      - run: node --test predictive/tests/*.test.mjs
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Testar emulador isolado sem credenciais
+        working-directory: predictive
+        env:
+          GCLOUD_PROJECT: demo-ignis-predictive-lab
+          CI: 'true'
+          FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+        run: npx --yes firebase-tools@15.22.4 emulators:exec --only firestore --project demo-ignis-predictive-lab "node tests/emulator-smoke.mjs"

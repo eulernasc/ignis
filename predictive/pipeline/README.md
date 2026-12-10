@@ -1,0 +1,7 @@
+# Preparação de históricos | fase 03
+Implementação exclusivamente sintética. O transformador não acessa serviços externos.
+O contrato aceita documentos já decodificados (Map, chaves pelo ID do documento), manifesto v4 e chunks com version, chunk e registros. Reconstrói abastecimentos e cadastro; patches removem períodos e acrescentam registros, e o total final deve coincidir com o manifesto.
+A fixture é uma adaptação sintética do formato observado, não uma amostra real. Os campos id, grupo, availableAt e operação histórica ainda precisam ser mapeados e comprovados no dado real. Não inventar data de disponibilidade ou usar cadastro atual como se fosse histórico. Se a origem não registrar revisões e importações, a avaliação retrospectiva será limitada e precisará de snapshots prospectivos.
+O corte temporal usa data do evento e data em que a informação estava disponível. A regra de atraso de um dia existe apenas na fixture, não representa o atraso real do IGNIS.
+Registros inconsistentes são rejeitados com contagem por motivo; duplicatas de ID interrompem o processamento. Não confundir ausência de atividade com eficiência zero.
+Próximos passos: autorização corporativa, amostra local protegida, auditoria de campos, extração somente leitura com manifesto e releitura para consistência, pseudonimização com segredo fora do GitHub, validação de operação/meta históricas, métricas de cobertura e avaliação por período. Nenhum dado real ou credencial deve ser enviado a este repositório público.

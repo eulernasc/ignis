@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>IGNIS LAB | Inteligência Preditiva</title><style>*{box-sizing:border-box}body{margin:0;background:#10161f;color:#e6edf5;font:16px/1.5 system-ui,sans-serif}main{max-width:960px;margin:auto;padding:24px 16px 40px}header{padding:20px 0}h1{font-size:clamp(26px,5vw,40px);margin:8px 0}h2{font-size:20px;margin:0 0 8px}.eyebrow{color:#f5b84a;font-size:13px;font-weight:700;letter-spacing:.12em}p{color:#bac7d6;margin:6px 0 14px}aside,.panel,.metrics article{border:1px solid #344154;background:#192330;border-radius:12px;padding:18px}aside{border-color:#9b6b24}aside strong{color:#ffca72}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}.metrics strong{display:block;font-size:28px}.metrics span{font-size:13px;color:#bac7d6}.panel{margin-top:16px}select{display:block;margin:6px 0 18px;padding:10px;background:#10161f;color:#e6edf5;border:1px solid #526079;border-radius:8px;font:inherit;max-width:100%}.record{border-top:1px solid #344154;padding:12px 0;display:flex;align-items:center;justify-content:space-between;gap:12px}.record small{display:block;color:#bac7d6}.record .value{text-align:right;white-space:nowrap}.low{color:#ff9292}.ok{color:#8de1ae}footer{color:#bac7d6}button:focus-visible,select:focus-visible{outline:3px solid #f5b84a}@media(max-width:420px){.record{align-items:flex-start}.metrics{grid-template-columns:1fr 1fr}}
+</style></head>
+<body><main><header><span class="eyebrow">IGNIS / LABORATÓRIO</span><h1>Inteligência Preditiva</h1><p>Ambiente experimental independente</p></header>
+<aside><strong>SIMULAÇÃO • FASE 02</strong><p>Dados integralmente fictícios. Nenhuma conexão com Firebase de produção ou serviços NVIDIA. Os números abaixo são indicadores históricos simulados, não previsões.</p></aside>
+<section class="metrics" aria-label="Indicadores"><article><span>Equipamentos</span><strong id="asset-count">–</strong></article><article><span>Registros simulados</span><strong id="row-count">–</strong></article><article><span>Abaixo do limite</span><strong id="below-count">–</strong></article></section>
+<section class="panel"><h2>Histórico sintético</h2><p>Últimos 7 dias do conjunto fictício (06/10 a 12/10/2026).</p>
+<label for="group">Categoria</label><select id="group"><option value="all">Todas</option><option value="pesada">Frota pesada</option><option value="leve">Frota leve</option><option value="maquinas">Máquinas</option></select>
+<div id="records" aria-live="polite"></div></section>
+<section class="panel"><h2>Estado do laboratório</h2><p>Motor preditivo: não integrado. Nemotron: não integrado. Firebase: desconectado. A próxima etapa é a preparação autorizada dos históricos.</p></section></main><script>
+const LAB_PROJECT = 'demo-ignis-predictive-lab';
+const LAB_HOST = '127.0.0.1:8088';
+const LIMITS = Object.freeze({pesada:90,leve:93,maquinas:95});
+function requireEmulator(env) {
+  if (env.FIRESTORE_EMULATOR_HOST !== LAB_HOST ||
+      env.GCLOUD_PROJECT !== LAB_PROJECT ||
+      (env.GOOGLE_CLOUD_PROJECT && env.GOOGLE_CLOUD_PROJECT !== LAB_PROJECT) ||
+      env.GOOGLE_APPLICATION_CREDENTIALS) {
+    throw new Error('Ambiente recusado: use somente o emulador demo local, sem credenciais.');
+  }
+  return 'http://' + LAB_HOST;
+}
+const assets = Object.freeze([
+  {id:'SIM-P01',group:'pesada',operation:'Operação fictícia A',meta:1.65,activity:420,trend:-0.007},
+  {id:'SIM-P02',group:'pesada',operation:'Operação fictícia B',meta:1.80,activity:390,trend:0},
+  {id:'SIM-L01',group:'leve',operation:'Operação fictícia A',meta:11.5,activity:120,trend:-0.004},
+  {id:'SIM-L02',group:'leve',operation:'Operação fictícia B',meta:12,activity:140,trend:0.001},
+  {id:'SIM-M01',group:'maquinas',operation:'Operação fictícia A',meta:12,activity:8,trend:-0.005},
+  {id:'SIM-M02',group:'maquinas',operation:'Operação fictícia B',meta:14,activity:9,trend:0}
+]);
+function generateSynthetic() {
+  const rows=[];
+  for (let day=0;day<42;day++) {
+    for (const [i,a] of assets.entries()) {
+      const date=new Date(Date.UTC(2026,8,1+day)).toISOString().slice(0,10);
+      const factor=1.04+a.trend*day+0.018*Math.sin(day+i);
+      const activity=a.activity+(day%5);
+      const liters=a.group==='maquinas' ? activity*a.meta/factor : activity/(a.meta*factor);
+      rows.push({source:'synthetic',date,id:a.id,group:a.group,operation:a.operation,meta:a.meta,activity,liters});
+    }
+  }
+  return rows;
+}
+function summarize(rows) {
+  const groups=new Map();
+  for (const r of rows) {
+    if(r.source!=='synthetic'||!/^SIM-[PLM][0-9]{2}$/.test(r.id)||!Object.hasOwn(LIMITS,r.group)||
+      ![r.meta,r.activity,r.liters].every(x=>Number.isFinite(x)&&x>0)) throw new Error('Registro fora do contrato sintético.');
+    let a=groups.get(r.id);
+    if(!a){a={id:r.id,group:r.group,operation:r.operation,activity:0,liters:0,weightedMeta:0,count:0};groups.set(r.id,a);}
+    if(a.group!==r.group||a.operation!==r.operation) throw new Error('Cadastro sintético inconsistente.');
+    a.activity+=r.activity;a.liters+=r.liters;a.weightedMeta+=r.meta*r.liters;a.count++;
+  }
+  return Array.from(groups.values(),a=>{
+    const meta=a.weightedMeta/a.liters;
+    const actual=a.group==='maquinas'?a.liters/a.activity:a.activity/a.liters;
+    const efficiency=100*(a.group==='maquinas'?meta/actual:actual/meta);
+    return {...a,meta,actual,efficiency,limit:LIMITS[a.group],unit:a.group==='maquinas'?'L/h':'km/L'};
+  }).sort((a,b)=>a.efficiency-b.efficiency);
+}
+
+const rows=generateSynthetic();
+const recent=rows.filter(r=>r.date>='2026-10-06');
+const select=document.getElementById('group');
+const list=document.getElementById('records');
+const format=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:1,minimumFractionDigits:1});
+const labels={pesada:'Frota pesada',leve:'Frota leve',maquinas:'Máquinas'};
+function render(){
+  const filtered=select.value==='all'?recent:recent.filter(r=>r.group===select.value);
+  const history=select.value==='all'?rows:rows.filter(r=>r.group===select.value);
+  const data=summarize(filtered);
+  document.getElementById('asset-count').textContent=String(data.length);
+  document.getElementById('row-count').textContent=String(history.length);
+  document.getElementById('below-count').textContent=String(data.filter(a=>a.efficiency<a.limit).length);
+  list.replaceChildren();
+  for(const a of data){
+    const row=document.createElement('article');row.className='record';
+    const left=document.createElement('div'),right=document.createElement('div');
+    const id=document.createElement('strong'),sub=document.createElement('small'),value=document.createElement('strong'),detail=document.createElement('small');
+    id.textContent=a.id;sub.textContent=labels[a.group]+' · '+a.operation;
+    right.className='value';value.className=a.efficiency<a.limit?'low':'ok';
+    value.textContent=format(a.efficiency)+'%';detail.textContent=format(a.actual)+' '+a.unit+' | limite '+a.limit+'%';
+    left.append(id,sub);right.append(value,detail);row.append(left,right);list.append(row);
+  }
+}
+select.addEventListener('change',render);render();
+
+</script></body></html>

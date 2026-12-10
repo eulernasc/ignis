@@ -1,6 +1,8 @@
 # IGNIS LAB | Fase 02
 Ambiente independente, sem credenciais, sem dados reais e sem integração com produção.
 O laboratório mostra somente indicadores históricos fictícios; ainda não executa Kumo, Nemotron nem previsões.
+## Abrir sem instalar nada
+Baixe IGNIS-LAB.html e abra o arquivo local no navegador. A versão autônoma contém somente os mesmos dados sintéticos e não faz chamadas de rede. Não confundir com o IGNIS operacional.
 ## Executar
 Requer Node.js 22 para testes; Python 3 opcional para servidor estático.
 A partir da raiz do repositório, execute:
