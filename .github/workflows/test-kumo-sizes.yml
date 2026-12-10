@@ -1,0 +1,43 @@
+name: Kumo - comparativo Small Medium Large
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths:
+      - 'predictive/experiments/kumo_stress.py'
+      - '.github/workflows/test-kumo-sizes.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [small, medium, large]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar dependências CPU
+        run: |
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.7.1
+          python -m pip install --disable-pip-version-check structured-data-models==0.2.1 pandas
+      - name: Executar benchmark independente
+        run: python predictive/experiments/kumo_stress.py --size ${{ matrix.size }} --out /tmp/result-${{ matrix.size }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kumo-stress-${{ matrix.size }}
+          path: /tmp/result-${{ matrix.size }}.json
+          if-no-files-found: error
+          retention-days: 7
