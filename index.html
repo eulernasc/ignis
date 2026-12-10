@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- IGNIS v46 · correção de travamento Motoristas PX + cache de nomes + renderização única -->
-<meta name="ignis-build" content="2026.12.09.2">
+<meta name="ignis-build" content="2026.12.10.1">
 <title>IGNIS — Gestão Inteligente de Frotas e Equipamentos | v2026.12.09.2</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff6b2c'/%3E%3Cpath d='M36 9c1 8-4 11-7 15-3 4-5 8-2 14 2-4 5-6 9-8-1 8 5 11 5 17 6-4 9-10 8-17-1-10-7-17-13-21Z' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -7717,7 +7717,7 @@ function dashOperationName(value) {
 }
 function getSelectedOps() {
   const selected = window._selectedOps;
-  return selected instanceof Set && selected.size ? selected : null;
+  return selected instanceof Set ? selected : null;
 }
 function syncDashboardOpSelection() {
   const selected = getSelectedOps();
@@ -7730,7 +7730,7 @@ function syncDashboardOpSelection() {
   }
   const label = document.getElementById('op-dropdown-label');
   if (label) label.textContent = !selected ? 'Todas as Operações' :
-    selected.size===1 ? [...selected][0] : selected.size+' operações';
+    selected.size===0 ? 'Nenhuma operação' : selected.size===1 ? [...selected][0] : selected.size+' operações';
 }
 
 function updateFilters(force=false) {
@@ -7773,17 +7773,13 @@ function updateFilters(force=false) {
     const existingOps=new Set([...document.querySelectorAll('.comp-op-check')].map(c=>c.value));
     const hasExisting=existingOps.size>0;
     const currentChecked=new Set([...document.querySelectorAll('.comp-op-check:checked')].map(c=>c.value));
+    const wasAll=!hasExisting||currentChecked.size===existingOps.size;
     compCb.innerHTML=compOpsFiltradas.map(o=>`
       <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px">
-        <input type="checkbox" class="comp-op-check" value="${o}" ${!hasExisting||currentChecked.has(o)||!existingOps.has(o)?'checked':''} onchange="onCompOpCheckChange()">
+        <input type="checkbox" class="comp-op-check" value="${o}" ${wasAll||currentChecked.has(o)?'checked':''} onchange="onCompOpCheckChange()">
         ${o.replace(/_/g,' ')}
       </label>`).join('');
-    const allCheck=document.getElementById('comp-op-all-check');
-    if(allCheck){
-      const nChecked=hasExisting?[...document.querySelectorAll('.comp-op-check:checked')].length:compOpsFiltradas.length;
-      allCheck.checked=nChecked===compOpsFiltradas.length;
-      allCheck.indeterminate=nChecked>0&&nChecked<compOpsFiltradas.length;
-    }
+    syncCompOpSelection();
   }
   ['dash-maq-filter'].forEach(id=>{
     const sel=document.getElementById(id); if(!sel) return;
@@ -8042,9 +8038,10 @@ function toggleAllOps(cb) {
 function onOpCheckChange() {
   const all=[...document.querySelectorAll('.op-check')];
   const checked=all.filter(c=>c.checked);
-  window._selectedOps = new Set(checked.length===0||checked.length===all.length
-    ? [] : checked.map(c=>dashOperationName(c.value)));
+  window._selectedOps = checked.length===all.length && all.length>0
+    ? null : new Set(checked.map(c=>dashOperationName(c.value)));
   syncDashboardOpSelection();
+  if (!document.getElementById('dash-maq-filter')?.value) populatePlacaDropdown();
   renderDashboard();
 }
 
@@ -8079,7 +8076,7 @@ function toggleAllCompOps(cb) {
   onCompOpCheckChange();
 }
 
-function onCompOpCheckChange() {
+function syncCompOpSelection() {
   const all=[...document.querySelectorAll('.comp-op-check')];
   const checked=all.filter(c=>c.checked);
   const allCheck=document.getElementById('comp-op-all-check');
@@ -8087,9 +8084,12 @@ function onCompOpCheckChange() {
   allCheck.indeterminate=checked.length>0&&checked.length<all.length;
   const n=checked.length;
   document.getElementById('comp-op-dropdown-label').textContent=
-    n===0||n===all.length?'Todas as Operações':
+    n===all.length?'Todas as Operações':n===0?'Nenhuma operação':
     n===1?checked[0].value.replace(/_/g,' '):
     `${n} operações`;
+}
+function onCompOpCheckChange() {
+  syncCompOpSelection();
   if (document.getElementById('comp-tab-financeiro')?.style.display !== 'none') renderCompFinanceiro();
   else renderComparativo();
 }
@@ -8097,7 +8097,7 @@ function onCompOpCheckChange() {
 function getSelectedCompOps() {
   const checks=[...document.querySelectorAll('.comp-op-check')];
   const sel=checks.filter(c=>c.checked).map(c=>c.value);
-  return sel.length===checks.length||sel.length===0?new Set():new Set(sel);
+  return sel.length===checks.length?null:new Set(sel);
 }
 
 // ── HELPER: retorna o tipoIgnis de um abastecimento ──────────────────────────
@@ -8397,8 +8397,7 @@ function renderOpChart(list, isKmL=false) {
     const ea=byOp[a].efic ?? 999, eb=byOp[b].efic ?? 999;
     return ea-eb || a.localeCompare(b);
   });
-  if(!window._selectedOps) window._selectedOps=new Set();
-  const sel=window._selectedOps;
+  const sel=getSelectedOps();
   c.innerHTML='<div class="operation-card-strip">'+ops.map(op=>{
     const d=byOp[op], meta=d.meta, m=d.media, efic=d.efic;
     const desvio=meta>0&&m>0?((m-meta)/meta*100):null;
@@ -8410,7 +8409,7 @@ function renderOpChart(list, isKmL=false) {
     const ratio=meta>0&&m>0?Math.min(m/meta,1.45):0;
     const fillPct=Math.max(4,Math.min(100,ratio/1.45*100));
     const markerPct=100/1.45;
-    const isSelected=sel.size===0||sel.has(op), active=sel.has(op);
+    const isSelected=sel===null||sel.has(op), active=!!sel?.has(op);
     const opEsc=op.replace(/'/g,"&apos;");
     return `<button type="button" class="operation-card ${active?'selected':''}" data-op="${opEsc}" onclick="opCardClick(event,'${opEsc}')" style="opacity:${isSelected?1:.35}">
       <div class="operation-card-head"><span class="operation-name" title="${op}">${op}</span><span class="status-pill ${status}">${statusLabel}</span></div>
@@ -8426,8 +8425,8 @@ function renderOpChart(list, isKmL=false) {
 }
 function _getSelectedOperationDashboardList() {
   const base = window._dashList || [];
-  const sel = window._selectedOps;
-  if (!sel || sel.size===0) return base;
+  const sel = getSelectedOps();
+  if (sel===null) return base;
   return base.filter(a => {
     const op=(getMaquina(a.placa)?.operacao||a.operacao||'Sem Operação').replace(/_/g,' ');
     return sel.has(op);
@@ -8490,46 +8489,46 @@ function _updateDashboardKpisForOperationSelection() {
 
 function opCardClick(e, op) {
   e.stopPropagation();
-  if (!window._selectedOps) window._selectedOps = new Set();
-  const sel = window._selectedOps;
+  const current = getSelectedOps();
+  const sel = new Set(current || []);
   if (e.ctrlKey || e.metaKey) {
     if (sel.has(op)) sel.delete(op); else sel.add(op);
+    window._selectedOps = sel.size ? sel : null;
   } else {
-    if (sel.size===1 && sel.has(op)) sel.clear(); else { sel.clear(); sel.add(op); }
+    window._selectedOps = sel.size===1 && sel.has(op) ? null : new Set([op]);
   }
   syncDashboardOpSelection();
   renderDashboard();
 }
 
 function opClearSelection() {
-  if (window._selectedOps) window._selectedOps.clear();
+  window._selectedOps = null;
   syncDashboardOpSelection();
   renderDashboard();
 }
 
 function _opUpdateVisual() {
-  if (!window._selectedOps) window._selectedOps = new Set();
-  const sel = window._selectedOps;
+  const sel = getSelectedOps();
   document.querySelectorAll('#op-chart-container [data-op]').forEach(card => {
     const op = card.dataset.op;
-    const isSelected = sel.size===0 || sel.has(op);
-    const isActive   = sel.has(op);
+    const isSelected = sel===null || sel.has(op);
+    const isActive   = !!sel?.has(op);
     card.style.opacity   = isSelected ? '1' : '0.3';
     card.style.transform = isActive   ? 'scale(1.03)' : 'scale(1)';
     card.classList.toggle('selected',isActive);
   });
   const ind = document.getElementById('op-filter-indicator');
   const lbl = document.getElementById('op-filter-label');
-  if (ind) ind.style.display = sel.size>0 ? 'flex' : 'none';
-  if (lbl && sel.size>0) lbl.textContent = sel.size===1 ? '1 operação filtrada' : `${sel.size} operações filtradas`;
+  if (ind) ind.style.display = sel!==null ? 'flex' : 'none';
+  if (lbl && sel!==null) lbl.textContent = sel.size===0 ? 'Nenhuma operação selecionada' : sel.size===1 ? '1 operação filtrada' : `${sel.size} operações filtradas`;
 
 }
 
 function _renderBarAndRanking() {
   const list  = window._dashList  || [];
   const isKmL = window._dashIsKmL || false;
-  const sel   = window._selectedOps;
-  const filtered = (sel && sel.size>0)
+  const sel   = getSelectedOps();
+  const filtered = sel!==null
     ? list.filter(a => { const op=(getMaquina(a.placa)?.operacao||a.operacao||'Sem Operação').replace(/_/g,' '); return sel.has(op); })
     : list;
   renderBarChart(filtered, isKmL);
@@ -8624,7 +8623,7 @@ let _periodosSelec = new Set();
 function renderComparativo() {
   updateFilters();
   _markPageClean('comparativo');
-  const opF = getSelectedCompOps(); // Set vazio = todas
+  const opF = getSelectedCompOps(); // null = todas; Set vazio = nenhuma
   const c = document.getElementById('comparativo-content');
   const selectorDiv = document.getElementById('comp-periodo-selector');
   const checkboxDiv = document.getElementById('comp-periodo-checkboxes');
@@ -8711,7 +8710,7 @@ function renderComparativo() {
   const calcMedia = (tL, tH) => isKmL ? (tL>0 ? tH/tL : 0) : (tH>0 ? tL/tH : 0);
   selecionadosFiltrados.forEach(([id, p])=>{
     let rows = (p.registros||[]);
-    if(opF.size>0) rows = rows.filter(r=>opF.has(r.operacao));
+    if(opF!==null) rows = rows.filter(r=>opF.has(r.operacao));
     if(maqCompF === '__maquinas__')       rows = rows.filter(r=>getTipoIgnis(r)==='maquina');
     else if(maqCompF === '__tratores__')  rows = rows.filter(r=>getTipoIgnis(r)==='trator');
     else if(maqCompF === '__pesada__')    rows = rows.filter(r=>getTipoIgnis(r)==='pesada');
@@ -8755,7 +8754,7 @@ function renderComparativo() {
 
   // Tabela por Operação
   const todasOps=[...new Set(selecionadosFiltrados.flatMap(([id])=>dadosPeriodo[id].rows.map(r=>(r.operacao||'').replace(/_/g,' ')).filter(Boolean)))].sort();
-  if(todasOps.length>0 && opF.size===0){
+  if(todasOps.length>0 && opF===null){
     html+=`<div class="comp-maq-table" style="margin-bottom:16px">
       <div class="comp-maq-header"><span>Consumo por Operação</span><span class="comp-badge">${todasOps.length} operações</span></div>
       <div style="overflow-x:auto"><table><thead><tr><th>Operação</th><th style="color:var(--text2)">Meta</th>${selecionadosFiltrados.map(([id])=>`<th>${dadosPeriodo[id].label} — L</th><th>${unidadeMedia}</th><th>Maq.</th>`).join('')}${selecionadosFiltrados.length>1?'<th>Variação</th>':''}</tr></thead><tbody>`;
@@ -8785,7 +8784,7 @@ function renderComparativo() {
   }
 
   // Tabela por Máquina
-  const todasPlacas=[...new Set(selecionadosFiltrados.flatMap(([id])=>dadosPeriodo[id].rows.filter(r=>opF.size===0||opF.has(r.operacao)).map(r=>r.placa)))]
+  const todasPlacas=[...new Set(selecionadosFiltrados.flatMap(([id])=>dadosPeriodo[id].rows.filter(r=>opF===null||opF.has(r.operacao)).map(r=>r.placa)))]
     .sort();
   html+=`<div class="comp-maq-table"><div class="comp-maq-header"><span>Consumo por Placa</span><span class="comp-badge">${todasPlacas.length} veículos</span></div>
   <div style="overflow-x:auto"><table><thead><tr><th>Placa</th><th>Operação</th><th style="color:var(--text2)">Meta</th>${selecionadosFiltrados.map(([id])=>`<th>${dadosPeriodo[id].label} — L</th><th>${unidadeMedia}</th>`).join('')}${selecionadosFiltrados.length>1?'<th>Variação</th>':''}</tr></thead><tbody>`;
@@ -8860,7 +8859,7 @@ function renderCompFinanceiro() {
 
   const dadosFinanc = todosPeriodos.map(([id, p]) => {
     let rows = p.registros || [];
-    if (opF.size > 0) rows = rows.filter(r => opF.has(r.operacao));
+    if (opF!==null) rows = rows.filter(r => opF.has(r.operacao));
     if (maqCompF === '__maquinas__')       rows = rows.filter(r=>getTipoIgnis(r)==='maquina');
     else if (maqCompF === '__tratores__')  rows = rows.filter(r=>getTipoIgnis(r)==='trator');
     else if (maqCompF === '__pesada__')    rows = rows.filter(r=>getTipoIgnis(r)==='pesada');
@@ -11976,7 +11975,7 @@ function limparTodosDados() {
   state = { maquinas:[], abastecimentos:[], semanas:{}, tab:'semanal', sheetsUrl:state.sheetsUrl,
             arlaEgr:[], arlaMeses:[], arlaGrupos:[], arlaSegmentos:{}, placaSegmento:{}, dieselPrecos:{}, opConfigs:{}, metaRotaModelos:{}, medidorAnomalias:[], eficienciaAnomalias:[], eficienciaAnomaliaLimite:140, eficienciaAnomaliaLimiteBaixa:60, motoristasMonitorados:[], motoristasMonitoradosInicializados:false, motoristasInatividadeDias:5, idtMeta:1.5, idtImportacoes:[], gobraxImportacoes:[], gobraxFaixas:null };
   _periodosSelec = new Set();
-  window._selectedOps = new Set();
+  window._selectedOps = null;
   window._dashList = []; window._dashIsKmL = false;
 
   // Limpa localStorage completamente
@@ -12143,6 +12142,7 @@ document.addEventListener('click', e => {
 function relOpToggleAll(cb) {
   document.querySelectorAll('.rel-op-check').forEach(c => c.checked = cb.checked);
   relOpUpdateLabel();
+  renderRelatorio();
 }
 function relOpUpdateLabel() {
   const all = document.getElementById('rel-op-all');
@@ -12164,7 +12164,7 @@ function relOpUpdateLabel() {
 function getRelOpSelecionadas() {
   const checks = [...document.querySelectorAll('.rel-op-check')];
   const sel = checks.filter(c => c.checked).map(c => c.value);
-  return sel.length === checks.length || sel.length === 0 ? [] : sel;
+  return sel.length === checks.length ? null : sel;
 }
 function relGetOpsByTipo(tipo) {
   if (!tipo) return getOperacoes().map(o => o.replace(/_/g,' '));
@@ -12217,7 +12217,7 @@ function renderRelatorio() {
   // Garante que checkboxes estejam populados (sem resetar seleção)
   if (document.getElementById('rel-op-checks')?.children.length === 0) relPopularOps();
 
-  const opsFiltro = getRelOpSelecionadas(); // [] = todas
+  const opsFiltro = getRelOpSelecionadas(); // null = todas; [] = nenhuma
 
   if (!ini || !fim) {
     c.innerHTML = '<div class="empty"><div class="empty-icon">📅</div><div class="empty-text">Selecione o período acima</div><div class="empty-sub">Escolha a data inicial e final ou use os atalhos</div></div>';
@@ -12235,7 +12235,7 @@ function renderRelatorio() {
   const calcMedia = (l, h) => isKmL ? (l>0 ? h/l : 0) : (h>0 ? l/h : 0);
   // Filtra abastecimentos
   let registros = state.abastecimentos.filter(a => a.data >= ini && a.data <= fim);
-  if (opsFiltro.length) registros = registros.filter(a => { const op = (getMaquina(a.placa)?.operacao || a.operacao || '').replace(/_/g,' '); return opsFiltro.includes(op); });
+  if (opsFiltro!==null) registros = registros.filter(a => { const op = (getMaquina(a.placa)?.operacao || a.operacao || '').replace(/_/g,' '); return opsFiltro.includes(op); });
   else if (relTipo === '__maq_tra__')        registros = registros.filter(a => { const t=getTipoIgnis(a); return t==='maquina'||t==='trator'; });
   else if (relTipo === '__maquinas__')  registros = registros.filter(a => getTipoIgnis(a)==='maquina');
   else if (relTipo === '__tratores__')  registros = registros.filter(a => getTipoIgnis(a)==='trator');
@@ -14085,13 +14085,13 @@ function arlaExibirResultado() {
   // Atualiza ops no form de grupos
   arlaAtualizarOpsGrupo(ops);
 
-  arlaRenderRelatorio();
+  arlaOnOpChange();
 }
 
 function arlaGetSelectedOps() {
   const all = document.querySelectorAll('.arla-op-check');
   const checked = document.querySelectorAll('.arla-op-check:checked');
-  if (!all.length || all.length === checked.length) return new Set(); // vazio = todas
+  if (!all.length || all.length === checked.length) return null; // null = todas
   return new Set([...checked].map(c => c.value));
 }
 
@@ -14104,15 +14104,13 @@ function arlaOnOpChange() {
     allCheck.indeterminate = checked.length > 0 && checked.length < all.length;
   }
   const lbl = document.getElementById('arla-op-dropdown-label');
-  if (lbl) lbl.textContent = (!checked.length || checked.length === all.length) ? 'Todas as Operações' : checked.length + ' operações';
+  if (lbl) lbl.textContent = checked.length === all.length ? 'Todas as Operações' : !checked.length ? 'Nenhuma operação' : checked.length + ' operações';
   arlaRenderRelatorio();
 }
 
 function arlaToggleAllOps(cb) {
   document.querySelectorAll('.arla-op-check').forEach(c => c.checked = cb.checked);
-  const lbl = document.getElementById('arla-op-dropdown-label');
-  if (lbl) lbl.textContent = 'Todas as Operações';
-  arlaRenderRelatorio();
+  arlaOnOpChange();
 }
 
 function arlaFiltrarDropdownOps(busca) {
@@ -14167,7 +14165,7 @@ function arlaRenderRelatorio() {
   const tab = window._arlaStatusTab || 'critico';
 
   // Atualiza KPIs com base nas operações selecionadas
-  const dadosFiltradosOp = opF.size ? dados.filter(r => opF.has(r.operacao)) : dados;
+  const dadosFiltradosOp = opF!==null ? dados.filter(r => opF.has(r.operacao)) : dados;
   const srcFiltrado = dadosFiltradosOp.filter(r => r.status !== 'EGR' && r.status !== 'SEM_DIESEL');
   document.getElementById('arla-kpi-total').textContent = srcFiltrado.length;
   document.getElementById('arla-kpi-fail').textContent = srcFiltrado.filter(r => r.status === 'CRITICO').length;
@@ -14613,18 +14611,18 @@ async function arlaEnviarEmail() {
   if (!window._arlaState?.processados?.length) { showToast('Nenhum dado carregado', 'error'); return; }
 
   // Pega operações selecionadas no filtro
-  const selectedOps = arlaGetSelectedOps(); // Set vazio = todas
+  const selectedOps = arlaGetSelectedOps(); // null = todas
 
   // Filtra só os CRÍTICOS das operações selecionadas (faixa vermelha — abaixo do mínimo ou acima do máximo)
   let dados = window._arlaState.processados.filter(r => r.status === 'CRITICO');
-  if (selectedOps.size > 0) {
+  if (selectedOps!==null) {
     dados = dados.filter(r => selectedOps.has(r.operacao));
   }
 
   if (!dados.length) { showToast('Nenhuma máquina em estado crítico nas operações selecionadas', 'error'); return; }
 
   // Nome do grupo para o cabeçalho do e-mail
-  const opsLabel = selectedOps.size === 0
+  const opsLabel = selectedOps===null
     ? 'Geral'
     : [...selectedOps].map(o => o.replace(/_/g,' ')).join(', ');
 
@@ -14633,7 +14631,7 @@ async function arlaEnviarEmail() {
     showToast('Tabela copiada! Cole no e-mail (Ctrl+V)', 'success');
   }).catch(() => showToast('Copie o relatório manualmente', 'error'));
 
-  const assunto = encodeURIComponent('Ignis — Alerta Controle Arla' + (selectedOps.size > 0 ? ' — ' + opsLabel : ''));
+  const assunto = encodeURIComponent('Ignis — Alerta Controle Arla' + (selectedOps!==null ? ' — ' + opsLabel : ''));
   setTimeout(() => ignisAbrirOutlook('', assunto), 500);
 }
 
@@ -21529,7 +21527,7 @@ function ctaOnShow(){
 </script>
 
 <script src="ignis-release.js?v=2026.12.09.1"></script>
-<script src="ignis-multiselect.js?v=20261118b"></script>
+<script src="ignis-multiselect.js?v=20261210a"></script>
 <script src="planejamento2027.js?v=20261207-historico-51a92bf"></script>
 </body>
 </html>

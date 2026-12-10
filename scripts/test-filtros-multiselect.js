@@ -10,7 +10,7 @@ const read=file=>fs.readFileSync(path.join(root,file),'utf8');
 const html=read('index.html'),shared=read('ignis-multiselect.js'),plan=read('planejamento2027.js');
 new Function(shared);
 new Function(plan);
-assert.match(html,/ignis-multiselect\.js\?v=20261118b/);
+assert.match(html,/ignis-multiselect\.js\?v=20261210a/);
 for(const id of ['planOperation','planPlate','planGroup'])
   assert.ok(plan.includes('ignisMultiFilter.render("'+id+'"'),'Filtro ausente: '+id);
 assert.match(read('planejamento2027.css'),/#page-planejamento \.ignis-shared-filter/);
@@ -58,3 +58,42 @@ filters.render('planGroup',{
 filters.setSelection('planGroup',['maquinas','pesada']);
 assert.deepEqual(Array.from(filters.selected('planGroup')).sort(),['maquinas','pesada']);
 console.log('OK: filtros exclusivos do Acompanhamento, múltiplas seleções, Concluir, Cancelar e Limpar.');
+
+const emptyCfg={...cfg,allowEmpty:true,emptyLabel:'Nenhuma operação'};
+filters.render('emptyTest',emptyCfg);
+filters.all('emptyTest',false);
+filters.apply('emptyTest');
+assert.equal(filters.selected('emptyTest').size,0);
+assert.match(filters.render('emptyTest',emptyCfg),/Nenhuma operação/);
+filters.render('emptyTest',{...emptyCfg,options:[]});
+assert.equal(filters.selected('emptyTest').size,0);
+filters.render('emptyTest',emptyCfg);
+assert.equal(filters.selected('emptyTest').size,0);
+filters.all('emptyTest',true);
+filters.apply('emptyTest');
+assert.equal(filters.selected('emptyTest'),null);
+filters.setSelection('emptyTest',[]);
+assert.equal(filters.selected('emptyTest').size,0);
+
+const checks=['Ribas','Betim','Juatuba'].map(value=>({value,checked:true}));
+const allCheck={checked:true,indeterminate:false},label={textContent:''};
+const mockDoc={querySelectorAll(q){return q.endsWith(':checked')?checks.filter(c=>c.checked):checks;},
+ getElementById(id){if(id.includes('label'))return label;if(id.includes('all'))return allCheck;return null;}};
+const dashCtx=vm.createContext({window:{},document:mockDoc,Set,renderDashboard(){},populatePlacaDropdown(){},renderComparativo(){},renderCompFinanceiro(){},renderRelatorio(){},arlaRenderRelatorio(){}});
+for(const name of ['dashOperationName','getSelectedOps','syncDashboardOpSelection','toggleAllOps','onOpCheckChange','syncCompOpSelection','getSelectedCompOps','relOpUpdateLabel','getRelOpSelecionadas','arlaGetSelectedOps','arlaOnOpChange','arlaToggleAllOps']){
+ const start=html.indexOf('function '+name+'(');
+ const end=html.indexOf('\n}',start)+2;
+ assert.ok(start>=0&&end>start,name);
+ vm.runInContext(html.slice(start,end),dashCtx);
+}
+const run=code=>vm.runInContext(code,dashCtx);
+assert.equal(run('getSelectedOps()'),null);
+run('toggleAllOps({checked:false})');
+assert.ok(checks.every(c=>!c.checked));assert.equal(run('getSelectedOps().size'),0);assert.equal(label.textContent,'Nenhuma operação');
+assert.equal(run('getSelectedCompOps().size'),0);
+assert.equal(run('getRelOpSelecionadas().length'),0);
+assert.equal(run('arlaGetSelectedOps().size'),0);
+checks[0].checked=true;run('onOpCheckChange()');assert.deepEqual([...run('getSelectedOps()')],['Ribas']);
+run('toggleAllOps({checked:true})');assert.ok(checks.every(c=>c.checked));assert.equal(run('getSelectedOps()'),null);
+assert.equal(run('getSelectedCompOps()'),null);assert.equal(run('getRelOpSelecionadas()'),null);assert.equal(run('arlaGetSelectedOps()'),null);
+console.log('OK: seleção vazia distinta de Todos no Dashboard, Comparativo, Relatório, ARLA e Acompanhamento.');

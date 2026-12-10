@@ -6,7 +6,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'
 const copy=s=>s===null?null:new Set(s);
 function label(f){
   const s=f.applied;
-  if(s===null||(!f.allowEmpty&&!s.size)||s.size===f.options.length)return f.allLabel;
+  if(s===null||(!f.allowEmpty&&!s.size)||(s.size>0&&s.size===f.options.length))return f.allLabel;
   if(!s.size)return f.emptyLabel;
   if(s.size===1)return f.options.find(o=>s.has(o.value))?.label||f.allLabel;
   return s.size+' '+f.countLabel;
@@ -16,7 +16,7 @@ function define(key,cfg){
   let f=filters.get(key);
   const options=(cfg.options||[]).map(x=>Array.isArray(x)?{value:String(x[0]),label:String(x[1])}:{value:String(x.value),label:String(x.label)});
   if(!f){
-    const initial=Array.isArray(cfg.initial)&&cfg.initial.length?new Set(cfg.initial.map(String)):null;
+    const initial=Array.isArray(cfg.initial)&&(cfg.initial.length||cfg.allowEmpty)?new Set(cfg.initial.map(String)):null;
     f={key,applied:initial,draft:copy(initial),open:false};filters.set(key,f);
   }
   f.options=options;f.caption=cfg.caption;f.title=cfg.title||cfg.caption;
@@ -27,7 +27,7 @@ function define(key,cfg){
   if(f.applied!==null){
     const available=new Set(options.map(o=>o.value));
     f.applied=new Set([...f.applied].filter(v=>available.has(v)));
-    if((!f.allowEmpty&&!f.applied.size)||f.applied.size===options.length)f.applied=null;
+    if((!f.allowEmpty&&!f.applied.size)||(f.applied.size>0&&f.applied.size===options.length))f.applied=null;
   }
   f.draft=copy(f.applied);f.open=false;return f;
 }
@@ -51,15 +51,15 @@ function element(key){return document.getElementById('imf-'+key);}
 function selected(key){return copy(filters.get(key)?.applied??null);}
 function refresh(key){
   const f=filters.get(key),el=element(key);if(!f||!el)return;
-  const s=f.draft,all=s===null||(!f.allowEmpty&&s.size===0)||s.size===f.options.length;
-  const a=el.querySelector('.ignis-multi-all');if(a)a.checked=all;
+  const s=f.draft,all=s===null||(!f.allowEmpty&&s.size===0)||(s.size>0&&s.size===f.options.length);
+  const a=el.querySelector('.ignis-multi-all');if(a){a.checked=all;a.indeterminate=!all&&s.size>0;}
   el.querySelectorAll('.ignis-multi-option input').forEach(c=>{c.checked=all||s.has(c.value);});
   const text=el.querySelector('.ignis-multi-label');if(text)text.textContent=label(f);
 }
 function close(key,commit){
   const f=filters.get(key),el=element(key);if(!f)return;
   if(commit){
-    const d=f.draft;f.applied=!d||(!f.allowEmpty&&!d.size)||d.size===f.options.length?null:new Set(d);
+    const d=f.draft;f.applied=!d||(!f.allowEmpty&&!d.size)||(d.size>0&&d.size===f.options.length)?null:new Set(d);
   }else f.draft=copy(f.applied);
   f.open=false;
   if(el){
@@ -106,6 +106,6 @@ document.addEventListener('click',e=>{
   }
 });
 function reset(key){const f=filters.get(key);if(f){f.applied=null;f.draft=null;refresh(key);}}
-function setSelection(key,values){const f=filters.get(key);if(f){f.applied=Array.isArray(values)&&values.length?new Set(values):null;f.draft=copy(f.applied);refresh(key);f.onApply(selected(key));}}
+function setSelection(key,values){const f=filters.get(key);if(f){f.applied=Array.isArray(values)&&(values.length||f.allowEmpty)?new Set(values.map(String)):null;f.draft=copy(f.applied);refresh(key);f.onApply(selected(key));}}
 window.ignisMultiFilter={render,selected,toggle,change,all,search,keydown,reset,setSelection,apply:k=>close(k,true),cancel:k=>close(k,false),isOpen:k=>!!filters.get(k)?.open};
 })();
