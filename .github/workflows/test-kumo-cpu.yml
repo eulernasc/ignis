@@ -1,0 +1,45 @@
+name: Experimento Kumo CPU (sintético)
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths:
+      - 'predictive/experiments/**'
+      - '.github/workflows/test-kumo-cpu.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validar dados sintéticos e corte temporal
+        run: |
+          node --test predictive/tests/*.test.mjs
+          node predictive/experiments/export-kumo.mjs > /tmp/ignis-kumo-input.json
+      - name: Instalar PyTorch CPU e SDM oficial
+        run: |
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.7.1
+          python -m pip install --disable-pip-version-check structured-data-models==0.2.1 pandas
+      - name: Executar Kumo Tabular Small e comparar baselines
+        run: python predictive/experiments/kumo_cpu.py /tmp/ignis-kumo-result.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kumo-synthetic-result
+          path: /tmp/ignis-kumo-result.json
+          retention-days: 7
