@@ -46,14 +46,14 @@ jobs:
           node-version: '22'
       - name: Verificar sintaxe do módulo
         run: node --check planejamento2027.js
+      - name: Validar isolamento e sintaxe do IGNIS LAB
+        run: node scripts/test-predictive-publication.js
       - name: Executar testes funcionais sem dados reais
         run: node scripts/test-planejamento2027.js
       - name: Validar leitura e segurança do Firebase
         run: node scripts/test-firebase-sync.js
       - name: Confirmar que o Dashboard não sofreu alterações
         run: node scripts/test-dashboard-intacto.js
-      - name: Validar isolamento e sintaxe do IGNIS LAB
-        run: node scripts/test-predictive-publication.js
       - name: Validar seleção múltipla do Acompanhamento
         run: node scripts/test-filtros-multiselect.js
       - name: Validar ordem de eficiência e BI de frota leve
