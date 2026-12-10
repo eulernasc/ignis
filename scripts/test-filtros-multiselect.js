@@ -97,3 +97,7 @@ checks[0].checked=true;run('onOpCheckChange()');assert.deepEqual([...run('getSel
 run('toggleAllOps({checked:true})');assert.ok(checks.every(c=>c.checked));assert.equal(run('getSelectedOps()'),null);
 assert.equal(run('getSelectedCompOps()'),null);assert.equal(run('getRelOpSelecionadas()'),null);assert.equal(run('arlaGetSelectedOps()'),null);
 console.log('OK: seleção vazia distinta de Todos no Dashboard, Comparativo, Relatório, ARLA e Acompanhamento.');
+
+assert.match(html,/renderOpChart\(list, isKmL\);/,'Cards devem receber a mesma lista filtrada dos KPIs');
+assert.doesNotMatch(html,/renderOpChart\(baseList/,'Cards não devem renderizar operações fora do filtro');
+assert.doesNotMatch(html,/opacity:\$\{isSelected\?1:\.35\}/);
