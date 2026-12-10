@@ -11,5 +11,6 @@ assert.equal(snapshot,JSON.stringify(s));assert.equal(r.status,'preliminary');as
 const alt=structuredClone(s);alt.semanas.p0.dataFim=date(4);assert.ok(ctx.ignisEvaluateRealModels(alt,'2026-10-10').counts.variable>0);
 const dup=structuredClone(s);dup.abastecimentos.push({...dup.abastecimentos[0]});assert.ok(ctx.ignisEvaluateRealModels(dup,'2026-10-10').counts.ambiguous>=2);
 const late=structuredClone(s);for(const p of Object.values(late.semanas))p.importedAt='2026-10-01';assert.notEqual(ctx.ignisEvaluateRealModels(late,'2026-10-10').status,'preliminary');
+assert.ok(r.development);assert.equal(r.development.metrics.balanced.n,r.split.test);assert.ok(r.development.ranking.balanced.auc>=0&&r.development.ranking.balanced.auc<=1);assert.equal(r.holdoutPreviouslyInspected,true);
 assert.doesNotMatch(src,/\b(fetch|XMLHttpRequest|WebSocket|postMessage|saveState|setDoc|updateDoc|localStorage|sessionStorage|indexedDB)\s*\(/);
 console.log('Regressão local: cortes temporais, intervalos variáveis, ausência de mutação e rede verificados.');

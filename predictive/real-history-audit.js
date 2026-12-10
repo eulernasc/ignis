@@ -104,7 +104,15 @@ root.ignisRunRealHistoryAudit=function(){
         if(v.status==='preliminary'){
           const names={persistence:'Persistência',trend:'Tendência',logisticDefault:'Regressão logística (50%)',logisticAdjusted:'Regressão logística (limiar ajustado '+pct(v.threshold)+')'};
           for(const [key,m] of Object.entries(v.metrics))lines.push(names[key]+': precisão '+pct(m.precision)+' | detecção '+pct(m.recall)+' | acurácia '+pct(m.accuracy)+' | n='+fmt(m.n)+' | TP '+fmt(m.tp)+' FP '+fmt(m.fp)+' FN '+fmt(m.fn)+' TN '+fmt(m.tn));
-          lines.push('Meta de precisão atingida no ajuste: '+(v.calibrationGate?'sim':'não')+'. Teste separado por data, sem ajustar sobre o teste.');
+          lines.push('Meta de precisão atingida no ajuste anterior: '+(v.calibrationGate?'sim':'não')+'. Teste separado por data.');
+          if(v.development){
+            const d=v.development,fmtM=m=>'precisão '+pct(m.precision)+' | detecção '+pct(m.recall)+' | TP '+fmt(m.tp)+' FP '+fmt(m.fp)+' FN '+fmt(m.fn)+' TN '+fmt(m.tn);
+            lines.push('', 'MODELOS V3 • AJUSTE DO DESEQUILÍBRIO', 'Baixa eficiência no treino: '+pct(d.prevalence.train)+' | Ajuste: '+pct(d.prevalence.calibration)+' | Teste: '+pct(d.prevalence.test));
+            lines.push('Regressão com limiar otimizado: '+fmtM(d.metrics.standard)+' | Limiar '+pct(d.standard.threshold)+' | AUC '+pct(d.ranking.standard.auc)+' | AP '+pct(d.ranking.standard.averagePrecision));
+            lines.push('Regressão balanceada + histórico: '+fmtM(d.metrics.balanced)+' | Limiar '+pct(d.balanced.threshold)+' | AUC '+pct(d.ranking.balanced.auc)+' | AP '+pct(d.ranking.balanced.averagePrecision));
+            lines.push('Modelo selecionado apenas no ajuste: '+(d.selected==='balanced'?'Balanceado':'Regressão padrão')+' | '+fmtM(d.metrics.selected));
+            lines.push('Critério: precisão >=75% no ajuste; se nenhum limiar atingir, maior F1 no ajuste (não homologado). Escores balanceados não são probabilidades calibradas. A janela de teste já foi consultada na versão anterior: resultado exploratório, exige nova validação prospectiva.');
+          }
         }else lines.push('Histórico insuficiente para treino, ajuste e teste temporal independentes. Nenhuma métrica de regressão gerada.');
         lines.push('Períodos de até 31 dias são usados como antecedentes, sem repartir artificialmente os totais em dias. Alvo: semana de 7 dias. A avaliação continua retrospectiva sobre a fotografia atual; não comprova disponibilidade histórica real.');
       }

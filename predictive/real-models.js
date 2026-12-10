@@ -51,28 +51,64 @@ function prepare(input,today){
      const lim=LIMIT[recent.g],margin=recent.efficiency-lim,delta=recent.efficiency-prior.efficiency;
      const x=[margin,delta,prior.efficiency-lim,cut-recent.end,recent.start-prior.end,recent.duration,prior.duration,Math.log1p(recent.activity/recent.duration),recent.g==='pesada'?1:0,recent.g==='leve'?1:0];
      if(!x.every(Number.isFinite)){missingHistory++;continue;}
-     cases.push({cut,labelAvailable:target.imported,y:target.efficiency<LIMIT[target.g]?1:0,x,persist:margin<0,trend:margin+delta<0});
+     const comparable=history.filter(r=>r.g===recent.g&&r.op===recent.op&&r.fuel===recent.fuel);
+     const values=comparable.map(r=>r.efficiency-lim),n=values.length;
+     const avg=values.reduce((s,v)=>s+v,0)/n;
+     const volatility=Math.sqrt(values.reduce((s,v)=>s+(v-avg)**2,0)/n);
+     const weighted=comparable.reduce((s,r)=>s+(r.efficiency-lim)*r.duration,0)/comparable.reduce((s,r)=>s+r.duration,0);
+     const enriched=x.concat([n,avg,volatility,weighted,values.filter(v=>v<0).length/n,Math.min(...values),Math.max(...values),margin-avg]);
+     cases.push({cut,labelAvailable:target.imported,y:target.efficiency<LIMIT[target.g]?1:0,x,enriched,persist:margin<0,trend:margin+delta<0});
    }
  }
  return {cases,counts:{records:rows.length,usable,variable,rejected,ambiguous,weeklyTargets,missingHistory,changed,cases:cases.length}};
 }
 const sigmoid=x=>1/(1+Math.exp(-Math.max(-40,Math.min(40,x))));
-function fit(rows){
+function fit(rows,{balanced=false}={}){
  const d=rows[0].x.length,n=rows.length;
  const mean=Array(d).fill(0),sd=Array(d).fill(0);
  for(const r of rows)r.x.forEach((v,i)=>mean[i]+=v/n);
  for(const r of rows)r.x.forEach((v,i)=>sd[i]+=(v-mean[i])**2/n);
  for(let i=0;i<d;i++)sd[i]=Math.sqrt(sd[i])||1;
  const transform=x=>x.map((v,i)=>Math.max(-8,Math.min(8,(v-mean[i])/sd[i])));
- const train=rows.map(r=>({x:transform(r.x),y:r.y})),w=Array(d).fill(0);let bias=0;
+ const positives=rows.filter(r=>r.y===1).length,negatives=n-positives;
+ const train=rows.map(r=>({x:transform(r.x),y:r.y,weight:balanced?(r.y?n/(2*positives):n/(2*negatives)):1})),w=Array(d).fill(0);let bias=0;
  for(let step=0;step<220;step++){
    const grad=Array(d).fill(0);let gb=0;
-   for(const r of train){let z=bias;for(let i=0;i<d;i++)z+=w[i]*r.x[i];const e=sigmoid(z)-r.y;gb+=e;for(let i=0;i<d;i++)grad[i]+=e*r.x[i];}
+   for(const r of train){let z=bias;for(let i=0;i<d;i++)z+=w[i]*r.x[i];const e=(sigmoid(z)-r.y)*r.weight;gb+=e;for(let i=0;i<d;i++)grad[i]+=e*r.x[i];}
    bias-=.12*gb/n;for(let i=0;i<d;i++)w[i]-=.12*(grad[i]/n+.015*w[i]);
  }
  return x=>{const z=transform(x);return sigmoid(bias+w.reduce((s,v,i)=>s+v*z[i],0));};
 }
 function metrics(rows,fn){let tp=0,fp=0,tn=0,miss=0;for(const r of rows){if(fn(r)){if(r.y)tp++;else fp++;}else if(r.y)miss++;else tn++;}return {n:rows.length,tp,fp,fn:miss,tn,precision:tp+fp?tp/(tp+fp):null,recall:tp+miss?tp/(tp+miss):null,accuracy:rows.length?(tp+tn)/rows.length:null};}
+function chooseThreshold(rows){
+ // Exact score cutpoints, grouped ties; avoid an arbitrary 0.5 fallback for rare outcomes.
+ const sorted=[...rows].sort((a,b)=>b.score-a.score),positive=rows.filter(r=>r.y).length;
+ let tp=0,fp=0,best=null,feasible=null;
+ for(let i=0;i<sorted.length;){
+   const t=sorted[i].score;let j=i;
+   while(j<sorted.length&&sorted[j].score===t){if(sorted[j].y)tp++;else fp++;j++;}
+   if(tp+fp>=5&&positive){
+     const precision=tp/(tp+fp),recall=tp/positive,f1=2*tp/(positive+tp+fp);
+     const candidate={threshold:t,precision,recall,f1};
+     if(!best||f1>best.f1||(f1===best.f1&&precision>best.precision))best=candidate;
+     if(precision>=.75&&(!feasible||recall>feasible.recall||(recall===feasible.recall&&precision>feasible.precision)))feasible=candidate;
+   }
+   i=j;
+ }
+ const chosen=feasible||best;
+ return {threshold:chosen?.threshold??.5,gate:!!feasible,calibration:chosen,method:feasible?'precision_gate':best?'f1_fallback':'insufficient'};
+}
+function ranking(rows){
+ const positives=rows.filter(r=>r.y).length,negative=rows.length-positives;
+ if(!positives||!negative)return {auc:null,averagePrecision:null};
+ const sorted=[...rows].sort((a,b)=>b.score-a.score);
+ let tp=0,fp=0,auc=0,ap=0;
+ for(let i=0;i<sorted.length;){
+   let j=i,p=0,n=0;while(j<sorted.length&&sorted[j].score===sorted[i].score){if(sorted[j].y)p++;else n++;j++;}
+   auc+=n*(tp+p/2);tp+=p;fp+=n;ap+=p/positives*(tp/(tp+fp));i=j;
+ }
+ return {auc:auc/(positives*negative),averagePrecision:ap};
+}
 function evaluate(input,today){
  const {cases,counts}=prepare(input,today),dates=[...new Set(cases.map(r=>r.cut))].sort((a,b)=>a-b);
  if(dates.length<8)return {counts,status:'insufficient_dates'};
@@ -83,10 +119,19 @@ function evaluate(input,today){
  const split={train:train.length,calibration:cal.length,test:test.length,excluded:cases.length-train.length-cal.length-test.length,trainEnd:new Date((calStart-1)*DAY).toISOString().slice(0,10),testStart:new Date(testStart*DAY).toISOString().slice(0,10)};
  if([train,cal,test].some((a,i)=>a.length<(i===0?50:20)||new Set(a.map(r=>r.y)).size<2))return {counts,split,status:'insufficient_classes'};
  const model=fit(train),scores=cal.map(r=>({...r,score:model(r.x)})),testScores=test.map(r=>({...r,score:model(r.x)}));
+ const weighted=fit(train.map(r=>({...r,x:r.enriched})),{balanced:true});
+ const weightedCal=cal.map(r=>({...r,score:weighted(r.enriched)})),weightedTest=test.map(r=>({...r,score:weighted(r.enriched)}));
+ const standardChoice=chooseThreshold(scores),weightedChoice=chooseThreshold(weightedCal);
+ // Compare the same chronological holdout. Previously inspected holdout is exploratory only.
+ const options=[{name:'logistic',choice:standardChoice,rows:testScores},{name:'balanced',choice:weightedChoice,rows:weightedTest}];
+ const calCandidates=options.filter(o=>o.choice.gate);
+ const pool=calCandidates.length?calCandidates:options;
+ const selected=[...pool].sort((a,b)=>calCandidates.length?(b.choice.calibration?.recall??0)-(a.choice.calibration?.recall??0):(b.choice.calibration?.f1??0)-(a.choice.calibration?.f1??0))[0];
  const candidates=[];for(let t=10;t<=90;t+=5){const threshold=t/100,m=metrics(scores,r=>r.score>=threshold);if(m.precision!==null&&m.precision>=.75&&m.tp+m.fp>=5)candidates.push({threshold,m});}
  candidates.sort((a,b)=>(b.m.recall??0)-(a.m.recall??0)||b.m.precision-a.m.precision||b.threshold-a.threshold);
  const threshold=candidates[0]?.threshold??.5;
- return {status:'preliminary',historicallyVerified:false,counts,split,threshold,calibrationGate:!!candidates.length,metrics:{persistence:metrics(test,r=>r.persist),trend:metrics(test,r=>r.trend),logisticDefault:metrics(testScores,r=>r.score>=.5),logisticAdjusted:metrics(testScores,r=>r.score>=threshold)}};
+ return {status:'preliminary',historicallyVerified:false,holdoutPreviouslyInspected:true,counts,split,threshold,calibrationGate:!!candidates.length,development:{prevalence:{train:train.filter(r=>r.y).length/train.length,calibration:cal.filter(r=>r.y).length/cal.length,test:test.filter(r=>r.y).length/test.length},standard:standardChoice,balanced:weightedChoice,selected:selected.name,ranking:{standard:ranking(testScores),balanced:ranking(weightedTest)},metrics:{standard:metrics(testScores,r=>r.score>=standardChoice.threshold),balanced:metrics(weightedTest,r=>r.score>=weightedChoice.threshold),selected:metrics(selected.rows,r=>r.score>=selected.choice.threshold)}},metrics:{persistence:metrics(test,r=>r.persist),trend:metrics(test,r=>r.trend),logisticDefault:metrics(testScores,r=>r.score>=.5),logisticAdjusted:metrics(testScores,r=>r.score>=threshold)}};
+
 }
 root.ignisEvaluateRealModels=evaluate;
 })(typeof window==='undefined'?globalThis:window);
