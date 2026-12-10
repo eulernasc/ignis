@@ -16,5 +16,6 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/test-real-history-audit.js
+      - run: node scripts/test-real-models.js
       - run: node scripts/test-predictive-publication.js
       - run: node scripts/test-dashboard-intacto.js

@@ -1,0 +1,15 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const src=fs.readFileSync(new URL('../predictive/real-models.js',import.meta.url),'utf8');const ctx=vm.createContext({});vm.runInContext(src,ctx);
+const date=n=>new Date(Date.UTC(2026,0,5+n)).toISOString().slice(0,10);
+const s={abastecimentos:[],semanas:{},maquinas:[]};
+for(let week=0;week<30;week++){
+ const id='p'+week,start=7*week;s.semanas[id]={dataIni:date(start),dataFim:date(start+6),importedAt:date(start+7)};
+ for(let a=0;a<20;a++){let eff=a%2===0?80+week%4:105-week%4;s.abastecimentos.push({placa:'S'+a,tipoIgnis:'pesada',data:date(start),litros:100,horas:eff,metaIdeal:1,periodoId:id,operacao:'TESTE',combustivel:'DIESEL'});}
+}
+const snapshot=JSON.stringify(s),r=ctx.ignisEvaluateRealModels(s,'2026-10-10');
+assert.equal(snapshot,JSON.stringify(s));assert.equal(r.status,'preliminary');assert.ok(r.split.train>50&&r.split.calibration>=20&&r.split.test>=20);assert.equal(r.historicallyVerified,false);assert.equal(r.metrics.logisticDefault.n,r.metrics.trend.n);assert.ok(r.metrics.logisticDefault.accuracy>.9);
+const alt=structuredClone(s);alt.semanas.p0.dataFim=date(4);assert.ok(ctx.ignisEvaluateRealModels(alt,'2026-10-10').counts.variable>0);
+const dup=structuredClone(s);dup.abastecimentos.push({...dup.abastecimentos[0]});assert.ok(ctx.ignisEvaluateRealModels(dup,'2026-10-10').counts.ambiguous>=2);
+const late=structuredClone(s);for(const p of Object.values(late.semanas))p.importedAt='2026-10-01';assert.notEqual(ctx.ignisEvaluateRealModels(late,'2026-10-10').status,'preliminary');
+assert.doesNotMatch(src,/\b(fetch|XMLHttpRequest|WebSocket|postMessage|saveState|setDoc|updateDoc|localStorage|sessionStorage|indexedDB)\s*\(/);
+console.log('Regressão local: cortes temporais, intervalos variáveis, ausência de mutação e rede verificados.');

@@ -97,6 +97,17 @@ root.ignisRunRealHistoryAudit=function(){
         'Duplicidades ou sobreposições: '+fmt(c.overlapOrDuplicate)+' | Sem duas semanas anteriores utilizáveis: '+fmt(c.lateOrMissingHistory),
         'Casos retrospectivos elegíveis: '+fmt(c.pairs)];
       for(const [name,m] of Object.entries(r.metrics))lines.push((name==='trend'?'Tendência':'Persistência')+': precisão '+pct(m.precision)+' | detecção '+pct(m.recall)+' | n='+fmt(m.n));
+      if(typeof root.ignisEvaluateRealModels==='function'){
+        const v=root.ignisEvaluateRealModels(state,today),q=v.counts;
+        lines.push('', 'COMPARATIVO LOCAL • PERÍODOS FLEXÍVEIS', 'Períodos aproveitados: '+fmt(q.usable)+' | Duração diferente de 7 dias: '+fmt(q.variable)+' | Casos de previsão semanal: '+fmt(q.cases), 'Sem histórico compatível: '+fmt(q.missingHistory)+' | Mudança de operação/categoria/combustível: '+fmt(q.changed));
+        if(v.split)lines.push('Treino: '+fmt(v.split.train)+' | Ajuste: '+fmt(v.split.calibration)+' | Teste: '+fmt(v.split.test)+' | Excluídos por disponibilidade: '+fmt(v.split.excluded)+' | Início do teste: '+v.split.testStart);
+        if(v.status==='preliminary'){
+          const names={persistence:'Persistência',trend:'Tendência',logisticDefault:'Regressão logística (50%)',logisticAdjusted:'Regressão logística (limiar ajustado '+pct(v.threshold)+')'};
+          for(const [key,m] of Object.entries(v.metrics))lines.push(names[key]+': precisão '+pct(m.precision)+' | detecção '+pct(m.recall)+' | acurácia '+pct(m.accuracy)+' | n='+fmt(m.n)+' | TP '+fmt(m.tp)+' FP '+fmt(m.fp)+' FN '+fmt(m.fn)+' TN '+fmt(m.tn));
+          lines.push('Meta de precisão atingida no ajuste: '+(v.calibrationGate?'sim':'não')+'. Teste separado por data, sem ajustar sobre o teste.');
+        }else lines.push('Histórico insuficiente para treino, ajuste e teste temporal independentes. Nenhuma métrica de regressão gerada.');
+        lines.push('Períodos de até 31 dias são usados como antecedentes, sem repartir artificialmente os totais em dias. Alvo: semana de 7 dias. A avaliação continua retrospectiva sobre a fotografia atual; não comprova disponibilidade histórica real.');
+      }
       lines.push('Limites experimentais: pesada 90%, leve 93%, máquinas 95%. Apenas semanas fechadas e metas históricas do registro. A data de importação é a do período atual e pode refletir reimportações; não comprova qual versão existia no passado. O Kumo ainda não é executado sobre esta base. Nenhum dado foi enviado ou gravado.');
       out.textContent=lines.join('\n');
     }catch(e){out.textContent='Não foi possível concluir o diagnóstico local. Nenhum registro foi alterado.';}
