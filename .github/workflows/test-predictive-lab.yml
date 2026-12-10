@@ -1,0 +1,20 @@
+name: Validar IGNIS LAB
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths:
+      - 'predictive/**'
+      - '.github/workflows/test-predictive-lab.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check predictive/lab.mjs
+      - run: node --test predictive/tests/lab.test.mjs
