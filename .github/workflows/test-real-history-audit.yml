@@ -1,0 +1,20 @@
+name: Validar auditoria preditiva local
+on:
+  push:
+    branches: [main]
+    paths: ['predictive/real-history-audit.js','scripts/test-real-history-audit.js','.github/workflows/test-real-history-audit.yml','index.html','version.json']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/test-real-history-audit.js
+      - run: node scripts/test-predictive-publication.js
+      - run: node scripts/test-dashboard-intacto.js
