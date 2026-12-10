@@ -1,0 +1,38 @@
+name: IGNIS - benchmark híbrido
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths:
+      - 'predictive/hybrid/**'
+      - '.github/workflows/test-kumo-hybrid.yml'
+permissions:
+  contents: read
+jobs:
+  hybrid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar dependências CPU
+        run: |
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch==2.7.1
+          python -m pip install --disable-pip-version-check structured-data-models==0.2.1 pandas scikit-learn==1.7.2
+      - name: Comparar motor híbrido e modelos individuais
+        run: python predictive/hybrid/benchmark.py --out /tmp/ignis-hybrid.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ignis-hybrid-result
+          path: /tmp/ignis-hybrid.json
+          if-no-files-found: error
+          retention-days: 14
