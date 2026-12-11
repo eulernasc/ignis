@@ -81,3 +81,50 @@ export async function reconcile(snapshot,input,{asOf,crypto=globalThis.crypto}={
  const metrics=key=>{let tp=0,fp=0,fn=0,tn=0;for(const r of pairs){if(r[key]){if(r.actual)tp++;else fp++;}else if(r.actual)fn++;else tn++;}return {n:pairs.length,tp,fp,fn,tn,precision:tp+fp?tp/(tp+fp):null,recall:tp+fn?tp/(tp+fn):null};};
  return {schema:'ignis-prospective-outcomes-v1',capturedOn:snapshot.capturedOn,targetStart:snapshot.targetStart,targetEnd:snapshot.targetEnd,evaluatedOn:ISO(cut),predicted:snapshot.rows.length,labeled:pairs.length,missing,changed,metrics:{persistence:metrics('persistence'),trend:metrics('trend')},pairs};
 }
+
+// Training and query use the same number of days before the Monday target.
+// This avoids calibrating a Sunday-only model on a Friday forecast.
+export async function buildForecastInput(input,{asOf,crypto=globalThis.crypto}={}){
+ const snapshot=await capture(input,{asOf,crypto}),cut=day(asOf),lead=day(snapshot.targetStart)-cut;
+ const all=read(input,cut),cases=[];
+ for(const arr of all.values()){
+   for(const target of arr){
+     if(target.b-target.a!==6||new Date(target.a*DAY).getUTCDay()!==1)continue;
+     const at=target.a-lead;
+     const f=features(arr.filter(r=>r.b<at&&r.available<at&&r.b>=at-90),at);
+     if(!f||target.g!==f.recent.g||target.op!==f.recent.op||target.fuel!==f.recent.fuel)continue;
+     cases.push({cut:at-cut,available:target.available-cut,x:f.x,y:target.efficiency<LIMIT[target.g]?1:0});
+   }
+ }
+ const dates=[...new Set(cases.map(r=>r.cut))].sort((a,b)=>a-b);
+ if(dates.length<6)throw Error('Datas históricas insuficientes para este horizonte');
+ const boundary=dates[Math.floor(dates.length*.75)];
+ const train=cases.filter(r=>r.cut<boundary&&r.available<boundary),calibration=cases.filter(r=>r.cut>=boundary&&r.available<0);
+ for(const [rows,min] of [[train,50],[calibration,20]])if(rows.length<min||new Set(rows.map(r=>r.y)).size!==2)throw Error('Classes ou amostras insuficientes');
+ const batchId=hex(crypto.getRandomValues(new Uint8Array(32)));
+ snapshot.batchId=batchId;
+ const forecast={schema:'ignis-forecast-input-v1',source:'current_snapshot_only',batchId,capturedOn:snapshot.capturedOn,targetStart:snapshot.targetStart,targetEnd:snapshot.targetEnd,leadDays:lead,features:[...FEATURES],train,calibration,query:snapshot.rows.map(r=>({id:r.id,x:r.x}))};
+ return {snapshot,forecast};
+}
+export async function reconcilePredictions(snapshot,predictions,input,{asOf,crypto=globalThis.crypto}={}){
+ const start=day(snapshot?.targetStart),captured=day(snapshot?.capturedOn),scored=day(predictions?.scoredOn);
+ if(predictions?.schema!=='ignis-forecast-scores-v1'||predictions.source!=='current_snapshot_only'||!snapshot.batchId||!(/^[a-f0-9]{64}$/.test(snapshot.batchId))||snapshot.batchId!==predictions.batchId||predictions.capturedOn!==snapshot.capturedOn||predictions.targetStart!==snapshot.targetStart||predictions.targetEnd!==snapshot.targetEnd||captured===null||start===null||scored===null||scored<captured||scored>=start||predictions.model!=='kumo-medium-512-v1')throw Error('Previsão incompatível ou realizada fora do prazo');
+ const names=['kumo','logistic','hybrid'],thresholds=predictions.thresholds;
+ const validScore=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1;
+ if(!thresholds||Object.keys(thresholds).length!==names.length||!names.every(n=>validScore(thresholds[n])))throw Error('Limiares inválidos');
+ if(!Array.isArray(snapshot.rows)||!Array.isArray(predictions.rows)||predictions.rows.length!==snapshot.rows.length)throw Error('Cobertura de previsão inválida');
+ const ids=new Set(snapshot.rows.map(r=>r.id)),byId=new Map();
+ for(const r of predictions.rows){
+   if(!r||Object.keys(r).sort().join(',')!=='hybrid,id,kumo,logistic'||!ids.has(r.id)||byId.has(r.id)||!names.every(n=>validScore(r[n]))||Math.abs(r.hybrid-(r.kumo+r.logistic)/2)>1e-9)throw Error('Escore incompatível');
+   byId.set(r.id,r);
+ }
+ const result=await reconcile(snapshot,input,{asOf,crypto});
+ for(const name of names){
+   let tp=0,fp=0,fn=0,tn=0;
+   for(const p of result.pairs){const alert=byId.get(p.id)[name]>=thresholds[name];if(alert){if(p.actual)tp++;else fp++;}else if(p.actual)fn++;else tn++;}
+   result.metrics[name]={n:result.labeled,tp,fp,fn,tn,precision:tp+fp?tp/(tp+fp):null,recall:tp+fn?tp/(tp+fn):null,f1:2*tp+fp+fn?2*tp/(2*tp+fp+fn):null};
+ }
+ // Only aggregates; the detailed reconciliation is not exported.
+ const {pairs,...aggregate}=result;
+ return {...aggregate,schema:'ignis-prospective-metrics-v1',coverage:result.labeled/result.predicted,scoredOn:predictions.scoredOn,operationallyValidated:false,timestampIndependentlyVerified:false};
+}
