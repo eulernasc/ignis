@@ -1,0 +1,48 @@
+name: IGNIS - previsão prospectiva sintética
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths: ['predictive/prospective/**','.github/workflows/test-prospective-score.yml']
+permissions:
+  contents: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.1
+          python -m pip install structured-data-models==0.2.1 pandas scikit-learn==1.7.2
+      - name: Preparar pesos com dados fictícios
+        run: python predictive/prospective/score-private.py --prepare
+      - name: Previsão prospectiva fictícia, sem rótulos futuros
+        run: |
+          python predictive/prospective/synthetic-forecast.py /tmp/input.json
+          python predictive/prospective/score-private.py --input /tmp/input.json --out /tmp/scores.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=json.loads(Path('/tmp/scores.json').read_text())
+          q=json.loads(Path('/tmp/input.json').read_text())
+          assert p['batchId']==q['batchId']
+          assert p['scoredOn']==q['capturedOn']
+          assert len(p['rows'])==12
+          assert {x['id'] for x in p['rows']}=={x['id'] for x in q['query']}
+          assert all(set(x)=={'id','kumo','logistic','hybrid'} for x in p['rows'])
+          assert all(0<=x[k]<=1 for x in p['rows'] for k in ('kumo','logistic','hybrid'))
+          assert all(abs(x['hybrid']-(x['kumo']+x['logistic'])/2)<1e-9 for x in p['rows'])
+          print('OK: previsões sintéticas sem rótulos futuros')
+          PY
+          if python predictive/prospective/score-private.py --input /tmp/input.json --out /tmp/scores.json; then exit 1; fi
