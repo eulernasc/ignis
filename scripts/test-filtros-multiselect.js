@@ -80,7 +80,7 @@ const allCheck={checked:true,indeterminate:false},label={textContent:''};
 const mockDoc={querySelectorAll(q){return q.endsWith(':checked')?checks.filter(c=>c.checked):checks;},
  getElementById(id){if(id.includes('label'))return label;if(id.includes('all'))return allCheck;return null;}};
 const dashCtx=vm.createContext({window:{},document:mockDoc,Set,renderDashboard(){},populatePlacaDropdown(){},renderComparativo(){},renderCompFinanceiro(){},renderRelatorio(){},arlaRenderRelatorio(){}});
-for(const name of ['dashOperationName','getSelectedOps','syncDashboardOpSelection','toggleAllOps','onOpCheckChange','syncCompOpSelection','getSelectedCompOps','relOpUpdateLabel','getRelOpSelecionadas','arlaGetSelectedOps','arlaOnOpChange','arlaToggleAllOps']){
+for(const name of ['ignisReadMultiChecks','ignisReconcileMultiSelection','ignisSyncMultiMaster','dashOperationName','getSelectedOps','syncDashboardOpSelection','toggleAllOps','onOpCheckChange','syncCompOpSelection','getSelectedCompOps','relOpUpdateLabel','getRelOpSelecionadas','arlaGetSelectedOps','arlaOnOpChange','arlaToggleAllOps']){
  const start=html.indexOf('function '+name+'(');
  const end=html.indexOf('\n}',start)+2;
  assert.ok(start>=0&&end>start,name);
@@ -101,3 +101,34 @@ console.log('OK: seleção vazia distinta de Todos no Dashboard, Comparativo, Re
 assert.match(html,/renderOpChart\(list, isKmL\);/,'Cards devem receber a mesma lista filtrada dos KPIs');
 assert.doesNotMatch(html,/renderOpChart\(baseList/,'Cards não devem renderizar operações fora do filtro');
 assert.doesNotMatch(html,/opacity:\$\{isSelected\?1:\.35\}/);
+
+ // Reproduz o problema de desmarcar placas/modelos enquanto um tipo está ativo.
+const groupsBySelector={'.placa-check':['P1','P2'],'.modelo-check':['M1','M2'],'.comp-op-check':['Ribas','Betim'],'.rel-op-check':['Ribas','Betim'],'.arla-op-check':['Ribas','Betim']};
+const lists=Object.fromEntries(Object.entries(groupsBySelector).map(([k,values])=>[k,values.map(value=>({value,checked:true}))]));
+const ids=['placa-all-check','modelo-all-check','comp-op-all-check','rel-op-all','arla-op-all-check','placa-dropdown-label','modelo-dropdown-label','comp-op-dropdown-label','rel-op-label','arla-op-dropdown-label'];
+const nodes=Object.fromEntries(ids.map(k=>[k,{checked:true,indeterminate:false,textContent:''}]));
+const ctx=vm.createContext({Set,Map,window:{},document:{querySelectorAll(q){const a=lists[q.replace(':checked','')]||[];return q.endsWith(':checked')?a.filter(x=>x.checked):a;},getElementById:id=>nodes[id]||null},renderDashboard(){},renderComparativo(){},renderCompFinanceiro(){},renderRelatorio(){},arlaRenderRelatorio(){}});
+for(const name of ['ignisReadMultiChecks','ignisReconcileMultiSelection','ignisSyncMultiMaster','getSelectedPlacas','getSelectedModelos','getSelectedCompOps','getRelOpSelecionadas','arlaGetSelectedOps','toggleAllPlacas','sincPlacaAllCheck','updatePlacaLabel','onPlacaCheckChange','toggleAllModelos','_sincModeloAllCheck','_updateModeloLabel','onModeloCheckChange','toggleAllCompOps','syncCompOpSelection','onCompOpCheckChange','relOpToggleAll','relOpUpdateLabel','arlaToggleAllOps','arlaOnOpChange']){
+ const start=html.indexOf('function '+name+'('),end=html.indexOf('\n}',start)+2;
+ assert.ok(start>=0&&end>start,name);vm.runInContext(html.slice(start,end),ctx);
+}
+for(const [selector,master,action,getter] of [
+ ['.placa-check','placa-all-check','toggleAllPlacas','getSelectedPlacas'],
+ ['.modelo-check','modelo-all-check','toggleAllModelos','getSelectedModelos'],
+ ['.comp-op-check','comp-op-all-check','toggleAllCompOps','getSelectedCompOps'],
+ ['.rel-op-check','rel-op-all','relOpToggleAll','getRelOpSelecionadas'],
+ ['.arla-op-check','arla-op-all-check','arlaToggleAllOps','arlaGetSelectedOps']]){
+ assert.equal(ctx[getter](),null,selector+' inicialmente todos');
+ nodes[master].checked=false;ctx[action](nodes[master]);
+ const empty=ctx[getter]();assert.equal(empty.size??empty.length,0,selector+' nenhum');
+ assert.equal(nodes[master].checked,false);
+ const remembered=ctx.ignisReconcileMultiSelection(new Set(empty),['NOVO']);
+ assert.equal(remembered.size,0,selector+' preserva vazio durante troca de tipo');
+ const prev=lists[selector];lists[selector]=[];
+ assert.equal(ctx[getter]().size??ctx[getter]().length,0,selector+' sem opções');
+ lists[selector]=prev;nodes[master].checked=true;ctx[action](nodes[master]);assert.equal(ctx[getter](),null);
+}
+assert.match(html,/if\(placasSel instanceof Set\)/);
+assert.match(html,/if \(modelosSel instanceof Set\)/);
+assert.doesNotMatch(html,/placasSel instanceof Set && placasSel.size > 0|modelosSel instanceof Set && modelosSel.size > 0/);
+console.log('OK: desmarcar todos, troca de escopo e remarcar em filtros nativos.');

@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- IGNIS v46 · correção de travamento Motoristas PX + cache de nomes + renderização única -->
-<meta name="ignis-build" content="2026.12.11.2">
+<meta name="ignis-build" content="2026.12.11.3">
 <title>IGNIS — Gestão Inteligente de Frotas e Equipamentos | v2026.12.09.2</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff6b2c'/%3E%3Cpath d='M36 9c1 8-4 11-7 15-3 4-5 8-2 14 2-4 5-6 9-8-1 8 5 11 5 17 6-4 9-10 8-17-1-10-7-17-13-21Z' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -7745,7 +7745,7 @@ function showPage(page,el) {
 
   if(page==='predictive') {
     const frame=document.getElementById('ignis-predictive-frame');
-    if(frame&&!frame.hasAttribute('src')) frame.src='predictive/IGNIS-LAB.html?v=2026.12.11.2';
+    if(frame&&!frame.hasAttribute('src')) frame.src='predictive/IGNIS-LAB.html?v=2026.12.11.3';
     if(window.innerWidth<=768) closeSidebar();
   }
   if(page==='planejamento' && typeof ignisPlanRender==='function') {ignisPlanRender(); _markPageClean(page);}
@@ -7813,7 +7813,7 @@ function filtrarOpsPorTipo(tipoFiltro, opsBase) {
     const tipoAlvo = tipoFiltro === '__maquinas__' ? 'maquina' : tipoFiltro === '__tratores__' ? 'trator' : tipoFiltro === '__pesada__' ? 'pesada' : tipoFiltro === '__leve__' ? 'leve' : 'empilhadeira';
     const opsDoTipo = new Set(state.abastecimentos.filter(a => getTipoIgnis(a) === tipoAlvo).map(a => getMaquina(a.placa)?.operacao || a.operacao || '').filter(Boolean));
     const filtradas = opsBase.filter(o => opsDoTipo.has(o));
-    return filtradas.length > 0 ? filtradas : opsBase;
+    return filtradas;
   }
   const maq = getMaquina(tipoFiltro);
   return maq?.operacao ? [maq.operacao] : opsBase;
@@ -7821,6 +7821,28 @@ function filtrarOpsPorTipo(tipoFiltro, opsBase) {
 
 function dashOperationName(value) {
   return String(value || 'Sem Operação').replace(/_/g,' ');
+}
+// null = todas; Set vazio = nenhuma. Não transformar uma desmarcação
+// deliberada em "todas" ao reconstruir opções de um filtro dependente.
+function ignisReadMultiChecks(selector,masterId) {
+  const checks=[...document.querySelectorAll(selector)];
+  const master=document.getElementById(masterId);
+  if(!checks.length)return master&&!master.checked?new Set():null;
+  const selected=checks.filter(c=>c.checked);
+  return selected.length===checks.length?null:new Set(selected.map(c=>c.value));
+}
+function ignisReconcileMultiSelection(selection,options) {
+  if(selection===null||selection.size===0)return selection;
+  const valid=new Set(options.filter(v=>selection.has(v)));
+  return !valid.size||valid.size===options.length?null:valid;
+}
+function ignisSyncMultiMaster(selector,masterId,selection) {
+  const master=document.getElementById(masterId);
+  if(!master)return;
+  const all=[...document.querySelectorAll(selector)];
+  const n=all.filter(c=>c.checked).length;
+  master.checked=selection===null;
+  master.indeterminate=selection!==null&&n>0&&n<all.length;
 }
 function getSelectedOps() {
   const selected = window._selectedOps;
@@ -7849,11 +7871,8 @@ function updateFilters(force=false) {
   const signature = `${_ignisPerf.version}|${maqFiltro}|${compMaqFiltro}`;
   if (!force && _ignisPerf.filtersSignature === signature) return;
   _ignisPerf.filtersSignature = signature;
-  const selectedDashOps = getSelectedOps();
-  const opsFiltradas = [...new Set([
-    ...filtrarOpsPorTipo(maqFiltro, ops),
-    ...ops.filter(o=>selectedDashOps?.has(dashOperationName(o)))
-  ])].sort();
+  const opsFiltradas = [...new Set(filtrarOpsPorTipo(maqFiltro,ops))].sort();
+  window._selectedOps=ignisReconcileMultiSelection(getSelectedOps(),opsFiltradas.map(dashOperationName));
 
   // Multi-select operações do dashboard
   const cb=document.getElementById('op-checkboxes');
@@ -7877,15 +7896,14 @@ function updateFilters(force=false) {
   const compOpsFiltradas = filtrarOpsPorTipo(compMaqFiltro, ops);
   const compCb=document.getElementById('comp-op-checkboxes');
   if(compCb){
-    const existingOps=new Set([...document.querySelectorAll('.comp-op-check')].map(c=>c.value));
-    const hasExisting=existingOps.size>0;
-    const currentChecked=new Set([...document.querySelectorAll('.comp-op-check:checked')].map(c=>c.value));
-    const wasAll=!hasExisting||currentChecked.size===existingOps.size;
+    const currentChecked=ignisReconcileMultiSelection(getSelectedCompOps(),compOpsFiltradas);
+    const wasAll=currentChecked===null;
     compCb.innerHTML=compOpsFiltradas.map(o=>`
       <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px">
         <input type="checkbox" class="comp-op-check" value="${o}" ${wasAll||currentChecked.has(o)?'checked':''} onchange="onCompOpCheckChange()">
         ${o.replace(/_/g,' ')}
       </label>`).join('');
+    ignisSyncMultiMaster('.comp-op-check','comp-op-all-check',currentChecked);
     syncCompOpSelection();
   }
   ['dash-maq-filter'].forEach(id=>{
@@ -7985,10 +8003,12 @@ function populateModeloDropdown() {
     base.map(a => (getMaquina(a.placa)?.modelo || a.modelo || '').trim().toUpperCase()).filter(Boolean)
   )].sort();
 
-  if (modelos.length === 0) { btn.style.display = 'none'; if (wrap) wrap.style.display = 'none'; cont.innerHTML = ''; return; }
-
-  let anterior = getSelectedModelos();
-  if (anterior && !modelos.some(m=>anterior.has(m))) anterior = null;
+  const anterior=ignisReconcileMultiSelection(getSelectedModelos(),modelos);
+  if (modelos.length === 0) {
+    btn.style.display='none'; if(wrap)wrap.style.display='none'; cont.innerHTML='';
+    ignisSyncMultiMaster('.modelo-check','modelo-all-check',anterior);
+    _updateModeloLabel();return;
+  }
   if (wrap) wrap.style.display = 'flex';
   btn.style.display = 'flex';
   cont.innerHTML = modelos.map(m =>
@@ -7998,8 +8018,9 @@ function populateModeloDropdown() {
     </label>`
   ).join('');
 
-  _sincModeloAllCheck();
+  ignisSyncMultiMaster('.modelo-check','modelo-all-check',anterior);
   _updateModeloLabel();
+  filtrarModelosDropdown();
 }
 
 function toggleModeloDropdown() {
@@ -8031,12 +8052,7 @@ function onModeloCheckChange() {
 }
 
 function _sincModeloAllCheck() {
-  const allCheck = document.getElementById('modelo-all-check');
-  if (!allCheck) return;
-  const all     = document.querySelectorAll('.modelo-check');
-  const checked = document.querySelectorAll('.modelo-check:checked');
-  allCheck.checked       = all.length === checked.length;
-  allCheck.indeterminate = checked.length > 0 && checked.length < all.length;
+  ignisSyncMultiMaster('.modelo-check','modelo-all-check',getSelectedModelos());
 }
 
 function _updateModeloLabel() {
@@ -8046,16 +8062,13 @@ function _updateModeloLabel() {
   if (!label) return;
   const n = checked.length;
   label.textContent =
-    n === 0 || n === all.length ? 'Todos os Modelos' :
+    getSelectedModelos()===null ? 'Todos os Modelos' : n===0 ? 'Nenhum modelo' :
     n === 1 ? checked[0].value :
     `${n} modelos`;
 }
 
 function getSelectedModelos() {
-  const allCheck = document.getElementById('modelo-all-check');
-  if (!allCheck || (allCheck.checked && !allCheck.indeterminate)) return null;
-  const checked = [...document.querySelectorAll('.modelo-check:checked')];
-  return new Set(checked.map(c => c.value));
+  return ignisReadMultiChecks('.modelo-check','modelo-all-check');
 }
 
 function populatePlacaDropdown() {
@@ -8069,7 +8082,7 @@ function populatePlacaDropdown() {
     state.abastecimentos
       .filter(a => {
         if (opsAtivas && !opsAtivas.has(dashOperationName(getMaquina(a.placa)?.operacao||a.operacao))) return false;
-        if (modelosAtivos?.size && !modelosAtivos.has((getMaquina(a.placa)?.modelo||a.modelo||'').trim().toUpperCase())) return false;
+        if (modelosAtivos!==null && !modelosAtivos.has((getMaquina(a.placa)?.modelo||a.modelo||'').trim().toUpperCase())) return false;
         const t = getTipoIgnis(a);
         if (t==='ignorado') return false;
         if(!maqF) return true;
@@ -8082,15 +8095,14 @@ function populatePlacaDropdown() {
       })
       .map(a=>a.placa).filter(Boolean)
   )].sort();
-  let sel = getSelectedPlacas();
-  if (sel && !placas.some(p=>sel.has(p))) sel = null;
+  const sel=ignisReconcileMultiSelection(getSelectedPlacas(),placas);
   cont.innerHTML = placas.map(p =>
     `<label class="dash-option placa-check-label">
       <input type="checkbox" class="placa-check" value="${p}" ${sel===null||sel.has(p)?'checked':''} onchange="onPlacaCheckChange()">
       <span class="dash-option-text">${p}</span>
     </label>`
   ).join('');
-  sincPlacaAllCheck();
+  ignisSyncMultiMaster('.placa-check','placa-all-check',sel);
   updatePlacaLabel();
   filtrarPlacasDropdown();
 }
@@ -8104,10 +8116,7 @@ function filtrarPlacasDropdown() {
 }
 
 function getSelectedPlacas() {
-  const allCheck = document.getElementById('placa-all-check');
-  if(allCheck && allCheck.checked && !allCheck.indeterminate) return null;
-  const checked = [...document.querySelectorAll('.placa-check:checked')];
-  return new Set(checked.map(c=>c.value));
+  return ignisReadMultiChecks('.placa-check','placa-all-check');
 }
 
 function toggleAllPlacas(cb) {
@@ -8116,12 +8125,7 @@ function toggleAllPlacas(cb) {
 }
 
 function sincPlacaAllCheck() {
-  const allCheck = document.getElementById('placa-all-check');
-  if(!allCheck) return;
-  const all = document.querySelectorAll('.placa-check');
-  const checked = document.querySelectorAll('.placa-check:checked');
-  allCheck.checked = all.length===checked.length;
-  allCheck.indeterminate = checked.length>0 && checked.length<all.length;
+  ignisSyncMultiMaster('.placa-check','placa-all-check',getSelectedPlacas());
 }
 
 function updatePlacaLabel() {
@@ -8129,7 +8133,7 @@ function updatePlacaLabel() {
   const placas = [...document.querySelectorAll('.placa-check')];
   const n = sel===null ? placas.length : (sel?.size||0);
   const label = document.getElementById('placa-dropdown-label');
-  if(label) label.textContent = n===0||n===placas.length ? 'Todas as Placas' : n===1 ? [...(sel||[])][0] : `${n} placas`;
+  if(label) label.textContent = sel===null ? 'Todas as Placas' : n===0 ? 'Nenhuma placa' : n===1 ? [...(sel||[])][0] : `${n} placas`;
 }
 function onPlacaCheckChange() {
   sincPlacaAllCheck();
@@ -8187,11 +8191,11 @@ function syncCompOpSelection() {
   const all=[...document.querySelectorAll('.comp-op-check')];
   const checked=all.filter(c=>c.checked);
   const allCheck=document.getElementById('comp-op-all-check');
-  allCheck.checked=checked.length===all.length;
-  allCheck.indeterminate=checked.length>0&&checked.length<all.length;
+  const selected=getSelectedCompOps();
+  ignisSyncMultiMaster('.comp-op-check','comp-op-all-check',selected);
   const n=checked.length;
   document.getElementById('comp-op-dropdown-label').textContent=
-    n===all.length?'Todas as Operações':n===0?'Nenhuma operação':
+    selected===null?'Todas as Operações':n===0?'Nenhuma operação':
     n===1?checked[0].value.replace(/_/g,' '):
     `${n} operações`;
 }
@@ -8202,9 +8206,7 @@ function onCompOpCheckChange() {
 }
 
 function getSelectedCompOps() {
-  const checks=[...document.querySelectorAll('.comp-op-check')];
-  const sel=checks.filter(c=>c.checked).map(c=>c.value);
-  return sel.length===checks.length?null:new Set(sel);
+  return ignisReadMultiChecks('.comp-op-check','comp-op-all-check');
 }
 
 // ── HELPER: retorna o tipoIgnis de um abastecimento ──────────────────────────
@@ -8272,19 +8274,18 @@ function getFilteredAbast(opF,maqF) {
       });
     }
   }
-  // opF: null ou Set vazio = sem filtro de op; Set com itens = filtrar pelas ops
-  if (opF instanceof Set && opF.size > 0) {
+  // null = todas; Set vazio = nenhuma.
+  if (opF instanceof Set) {
     list=list.filter(a=>opF.has(getMaquina(a.placa)?.operacao||a.operacao||''));
   } else if(typeof opF==='string' && opF) {
     list=list.filter(a=>(getMaquina(a.placa)?.operacao||a.operacao||'')===opF);
   }
-  // null ou Set vazio → sem filtro de operação
   // Remove sempre os ignorados (vendidos, seminovos, etc.)
   list = list.filter(a => getTipoIgnis(a) !== 'ignorado');
 
   // Filtro de placa individual (dropdown Placas)
   const placasSel = getSelectedPlacas();
-  if(placasSel instanceof Set && placasSel.size > 0) {
+  if(placasSel instanceof Set) {
     list = list.filter(a => placasSel.has(a.placa));
   }
 
@@ -8298,7 +8299,7 @@ function getFilteredAbast(opF,maqF) {
 
   // Filtro de modelo (dropdown Modelo — multi-select)
   const modelosSel = getSelectedModelos();
-  if (modelosSel instanceof Set && modelosSel.size > 0) {
+  if (modelosSel instanceof Set) {
     list = list.filter(a => {
       const m = (getMaquina(a.placa)?.modelo || a.modelo || '').trim().toUpperCase();
       return modelosSel.has(m);
@@ -12218,7 +12219,7 @@ function relSetTipo(el, tipo) {
   el.style.background = 'var(--accent)';
   el.style.color = '#fff';
   el.style.borderColor = 'var(--accent)';
-  relPopularOps(true); // reseta operações ao mudar tipo
+  relPopularOps(); // preserva seleção válida e vazio explícito ao mudar tipo
   renderRelatorio();
 }
 
@@ -12255,7 +12256,7 @@ function relOpUpdateLabel() {
   const sel = checks.filter(c => c.checked);
   const lbl = document.getElementById('rel-op-label');
   if (!lbl) return;
-  if (sel.length === checks.length) {
+  if (getRelOpSelecionadas()===null) {
     lbl.textContent = 'Todas as Operações';
     if (all) { all.checked = true; all.indeterminate = false; }
   } else if (sel.length === 0) {
@@ -12267,9 +12268,8 @@ function relOpUpdateLabel() {
   }
 }
 function getRelOpSelecionadas() {
-  const checks = [...document.querySelectorAll('.rel-op-check')];
-  const sel = checks.filter(c => c.checked).map(c => c.value);
-  return sel.length === checks.length ? null : sel;
+  const sel=ignisReadMultiChecks('.rel-op-check','rel-op-all');
+  return sel===null?null:[...sel];
 }
 function relGetOpsByTipo(tipo) {
   if (!tipo) return getOperacoes().map(o => o.replace(/_/g,' '));
@@ -12301,14 +12301,16 @@ function relPopularOps(resetarSelecao) {
   if (!cont) return;
   const tipo = document.querySelector('.rel-tipo-btn.active')?.dataset?.tipo || '';
   const ops = relGetOpsByTipo(tipo);
-  const jaExiste = !resetarSelecao && cont.children.length > 0;
-  const atuais = new Set([...document.querySelectorAll('.rel-op-check:checked')].map(c => c.value));
+  const previous=getRelOpSelecionadas();
+  const atuais=ignisReconcileMultiSelection(resetarSelecao||previous===null?null:new Set(previous),ops);
+  const jaExiste=atuais!==null;
   cont.innerHTML = ops.map(o =>
     '<label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:7px;cursor:pointer;font-size:13px" onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'">' +
       '<input type="checkbox" class="rel-op-check" value="' + o + '" ' + (!jaExiste || atuais.has(o) ? 'checked' : '') + ' onchange="relOpUpdateLabel();renderRelatorio()" style="accent-color:var(--accent)"> ' +
       o +
     '</label>'
   ).join('');
+  ignisSyncMultiMaster('.rel-op-check','rel-op-all',atuais);
   relOpUpdateLabel();
 }
 
@@ -12341,11 +12343,12 @@ function renderRelatorio() {
   // Filtra abastecimentos
   let registros = state.abastecimentos.filter(a => a.data >= ini && a.data <= fim);
   if (opsFiltro!==null) registros = registros.filter(a => { const op = (getMaquina(a.placa)?.operacao || a.operacao || '').replace(/_/g,' '); return opsFiltro.includes(op); });
-  else if (relTipo === '__maq_tra__')        registros = registros.filter(a => { const t=getTipoIgnis(a); return t==='maquina'||t==='trator'; });
+  if (relTipo === '__maq_tra__')        registros = registros.filter(a => { const t=getTipoIgnis(a); return t==='maquina'||t==='trator'; });
   else if (relTipo === '__maquinas__')  registros = registros.filter(a => getTipoIgnis(a)==='maquina');
   else if (relTipo === '__tratores__')  registros = registros.filter(a => getTipoIgnis(a)==='trator');
   else if (relTipo === '__pesada__')    registros = registros.filter(a => getTipoIgnis(a)==='pesada');
   else if (relTipo === '__leve__')      registros = registros.filter(a => getTipoIgnis(a)==='leve');
+  else if (relTipo === '__empilhadeiras__') registros = registros.filter(a => getTipoIgnis(a)==='empilhadeira');
   else registros = registros.filter(a => getTipoIgnis(a) !== 'empilhadeira'); // Todos: exclui empilhadeiras
 
   if (!registros.length) {
@@ -14180,11 +14183,13 @@ function arlaExibirResultado() {
   const ops = [...new Set(srcDados.map(r => r.operacao).filter(Boolean))].sort();
   const selOp = document.getElementById('arla-op-checkboxes');
   if (selOp) {
+    const selected=ignisReconcileMultiSelection(arlaGetSelectedOps(),ops);
     selOp.innerHTML = ops.map(o =>
       '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px;width:100%;box-sizing:border-box" onmouseover="this.style.background=\'var(--bg3)\'" onmouseout="this.style.background=\'\'">' +
-      '<input type="checkbox" class="arla-op-check" value="' + o + '" checked onchange="arlaOnOpChange()" style="accent-color:var(--accent);flex-shrink:0">' +
+      '<input type="checkbox" class="arla-op-check" value="' + o + '" '+(selected===null||selected.has(o)?'checked':'')+' onchange="arlaOnOpChange()" style="accent-color:var(--accent);flex-shrink:0">' +
       o.replace(/_/g,' ') + '</label>'
     ).join('');
+    ignisSyncMultiMaster('.arla-op-check','arla-op-all-check',selected);
   }
 
   // Atualiza ops no form de grupos
@@ -14194,22 +14199,17 @@ function arlaExibirResultado() {
 }
 
 function arlaGetSelectedOps() {
-  const all = document.querySelectorAll('.arla-op-check');
-  const checked = document.querySelectorAll('.arla-op-check:checked');
-  if (!all.length || all.length === checked.length) return null; // null = todas
-  return new Set([...checked].map(c => c.value));
+  return ignisReadMultiChecks('.arla-op-check','arla-op-all-check');
 }
 
 function arlaOnOpChange() {
   const all = document.querySelectorAll('.arla-op-check');
   const checked = document.querySelectorAll('.arla-op-check:checked');
   const allCheck = document.getElementById('arla-op-all-check');
-  if (allCheck) {
-    allCheck.checked = checked.length === all.length;
-    allCheck.indeterminate = checked.length > 0 && checked.length < all.length;
-  }
+  const selected=arlaGetSelectedOps();
+  ignisSyncMultiMaster('.arla-op-check','arla-op-all-check',selected);
   const lbl = document.getElementById('arla-op-dropdown-label');
-  if (lbl) lbl.textContent = checked.length === all.length ? 'Todas as Operações' : !checked.length ? 'Nenhuma operação' : checked.length + ' operações';
+  if (lbl) lbl.textContent = selected===null ? 'Todas as Operações' : !checked.length ? 'Nenhuma operação' : checked.length + ' operações';
   arlaRenderRelatorio();
 }
 
@@ -18193,7 +18193,7 @@ function renderDashTypeMenu(){
   const label=document.getElementById('dash-type-label'), icon=document.getElementById('dash-type-icon'); if(label)label.textContent=item[1]; if(icon)icon.innerHTML=getFleetTypeIconSvg(item[2]);
 }
 function toggleDashTypeDropdown(){ const m=document.getElementById('dash-type-menu'); if(!m)return; ['op-dropdown-menu','placa-dropdown-menu','modelo-dropdown-menu'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display='none'}); renderDashTypeMenu(); m.style.display=m.style.display==='none'?'block':'none'; }
-function selectDashType(value){ const sel=document.getElementById('dash-maq-filter'); if(!sel)return; sel.value=value; const m=document.getElementById('dash-type-menu'); if(m)m.style.display='none'; renderDashTypeMenu(); updateFilters(true); populatePlacaDropdown(); populateModeloDropdown(); renderDashboard(); }
+function selectDashType(value){ const sel=document.getElementById('dash-maq-filter'); if(!sel)return; sel.value=value; const m=document.getElementById('dash-type-menu'); if(m)m.style.display='none'; renderDashTypeMenu(); updateFilters(true); renderDashboard(); }
 function decorateCompTypeOptions(){document.querySelectorAll('.comp-type-icon').forEach(el=>{const kind=el.dataset.kind||'';if(el.dataset.iconReady===kind)return;el.innerHTML=getFleetTypeIconSvg(kind);el.dataset.iconReady=kind;});}
 const _oldSetCompMaq=window.setCompMaq;
 window.setCompMaq=function(el){
@@ -21634,7 +21634,7 @@ function ctaOnShow(){
 <script src="ignis-release.js?v=2026.12.09.1"></script>
 <script src="ignis-multiselect.js?v=20261210a"></script>
 <script src="planejamento2027.js?v=20261211-filtros-iniciais"></script>
-<script src="predictive/real-models.js?v=2026.12.11.2"></script>
-<script src="predictive/real-history-audit.js?v=2026.12.11.2"></script>
+<script src="predictive/real-models.js?v=2026.12.11.3"></script>
+<script src="predictive/real-history-audit.js?v=2026.12.11.3"></script>
 </body>
 </html>
