@@ -1,0 +1,35 @@
+name: IGNIS - regressao preditiva design
+on:
+  push:
+    branches: [fix/preditiva-design-20261211]
+    paths:
+      - 'predictive/prospective/**'
+      - 'predictive/IGNIS-LAB.html'
+      - '.github/workflows/test-preditiva-design.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check predictive/prospective/admin-ui.mjs
+          node --check predictive/prospective/entry.mjs
+          node --test predictive/prospective/controller.test.mjs predictive/prospective/local-shadow.test.mjs
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/ignis-ui.log 2>&1 &
+          for i in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:8765/predictive/prospective/ui-fixture.html >/dev/null; then break; fi
+            sleep 1
+          done
+          node predictive/prospective/ui-browser.mjs
