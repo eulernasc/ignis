@@ -1,0 +1,43 @@
+name: IGNIS - integração prospectiva JS e Python
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths: ['predictive/prospective/**','.github/workflows/test-prospective-e2e.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: UTC
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.1
+          python -m pip install structured-data-models==0.2.1 pandas scikit-learn==1.7.2
+      - name: Preparar pesos públicos e validar cache offline
+        run: |
+          python predictive/prospective/score-private.py --prepare
+          python predictive/prospective/score-private.py --self-test
+          python predictive/private-v2/kumo-private.py --self-test
+      - name: Capturar e prever dados fictícios
+        run: |
+          mkdir /tmp/ignis-e2e
+          node predictive/prospective/integration.mjs capture /tmp/ignis-e2e
+          python predictive/prospective/score-private.py --input /tmp/ignis-e2e/forecast.json --out /tmp/ignis-e2e/scores.json
+      - name: Conciliar semana futura simulada e verificar cobertura
+        run: node predictive/prospective/integration.mjs evaluate /tmp/ignis-e2e
