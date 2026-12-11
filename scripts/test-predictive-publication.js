@@ -15,3 +15,17 @@ assert.doesNotMatch(lab,/\b(fetch|XMLHttpRequest|WebSocket|localStorage|sessionS
 const script=lab.match(/<script>([\s\S]*?)<\/script>/)[1];
 new vm.Script(script);
 console.log('IGNIS LAB: sandbox, bloqueio de rede, menu ADM e sintaxe confirmados.');
+
+const entry=fs.readFileSync(new URL('../predictive/prospective/entry.mjs',import.meta.url),'utf8');
+assert.match(entry,/current\(\)\?\.role==='adm'/);
+assert.match(entry,/window\._dadosCarregados===true/);
+assert.match(entry,/!window\._ignisSyncConflict/);
+assert.match(entry,/getInput:\(\)=>state/);
+assert.ok(html.includes("if(page!=='predictive')window.ignisCloseProspective?.();"));
+assert.ok(html.includes('window.ignisOpenProspective?.();'));
+assert.ok(html.includes('predictive/prospective/entry.mjs?v='+build));
+for(const path of ['entry.mjs','admin-ui.mjs','controller.mjs','local-shadow.mjs']){
+ const source=fs.readFileSync(new URL('../predictive/prospective/'+path,import.meta.url),'utf8');
+ assert.doesNotMatch(source,/\b(fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|postMessage|saveState)\s*\(/);
+}
+console.log('OK: integração prospectiva restrita à página ADM, sem envio ou gravação automática.');
