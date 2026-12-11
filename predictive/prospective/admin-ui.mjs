@@ -39,8 +39,8 @@ export function mountProspective(root,{authorized,getInput,today,confirmLocal,sa
   <div class="chart-card ignis-pred-section">
    <div class="ignis-pred-section-head"><div><h3 class="chart-title">Conferência dos resultados</h3><p class="page-sub">Compare a previsão com a eficiência registrada na semana-alvo.</p></div><span class="ignis-pred-step">02</span></div>
    <div class="ignis-pred-files">
-    <label class="ignis-pred-file"><span>Chave de conciliação privada</span><input class="form-input" type="file" accept=".json,application/json" data-p="key"></label>
-    <label class="ignis-pred-file"><span>Previsão privada gerada pelo Kumo</span><input class="form-input" type="file" accept=".json,application/json" data-p="scores"></label>
+    <div class="ignis-pred-file"><span id="ignis-pred-label-key">Chave de conciliação privada</span><div class="ignis-pred-file-shell"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-7m-3 3 3-3 3 3"/></svg><span class="ignis-pred-file-name" data-p="key-name" aria-live="polite">Nenhum arquivo selecionado</span><button type="button" class="btn btn-secondary ignis-pred-file-button" data-p="key-pick" aria-describedby="ignis-pred-label-key">Selecionar JSON</button><input hidden type="file" accept=".json,application/json" data-p="key" aria-labelledby="ignis-pred-label-key"></div></div>
+    <div class="ignis-pred-file"><span id="ignis-pred-label-scores">Previsão privada gerada pelo Kumo</span><div class="ignis-pred-file-shell"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-7m-3 3 3-3 3 3"/></svg><span class="ignis-pred-file-name" data-p="scores-name" aria-live="polite">Nenhum arquivo selecionado</span><button type="button" class="btn btn-secondary ignis-pred-file-button" data-p="scores-pick" aria-describedby="ignis-pred-label-scores">Selecionar JSON</button><input hidden type="file" accept=".json,application/json" data-p="scores" aria-labelledby="ignis-pred-label-scores"></div></div>
    </div>
    <div class="ignis-pred-actions">
     <button class="btn btn-primary" type="button" data-p="evaluate">Conferir resultados</button>
@@ -61,6 +61,14 @@ export function mountProspective(root,{authorized,getInput,today,confirmLocal,sa
   for(const k of ['capture','evaluate','clear'])el(k).disabled=!allowed||busy;
   for(const k of ['forecast','snapshot'])el(k).disabled=!allowed||busy||!summary;
   el('metrics').disabled=!allowed||busy||!metrics;
+  for(const k of ['key','scores']){
+   el(k).disabled=!allowed||busy;
+   el(k+'-pick').disabled=!allowed||busy;
+   const name=el(k).files?.[0]?.name;
+   el(k+'-name').textContent=name||'Nenhum arquivo selecionado';
+   el(k+'-name').title=name||'';
+   el(k+'-name').classList.toggle('has-file',!!name);
+  }
   const count=v=>allowed&&Number.isFinite(v)?v.toLocaleString('pt-BR'):'N/D';
   el('eligible').textContent=count(summary?.eligible);
   el('train').textContent=count(summary?.train);
@@ -84,6 +92,7 @@ export function mountProspective(root,{authorized,getInput,today,confirmLocal,sa
  }));
  for(const k of ['forecast','snapshot'])el(k).addEventListener('click',()=>run('capture-status',async()=>{guard();if(confirmLocal())save(ctl.exportPart(k));}));
  el('clear').addEventListener('click',clear);
+ for(const k of ['key','scores'])el(k+'-pick').addEventListener('click',()=>{if(authorized()&&!busy)el(k).click();});
  for(const k of ['key','scores'])el(k).addEventListener('change',()=>{metrics=null;el('result').textContent='';refresh();});
  el('evaluate').addEventListener('click',()=>run('result',async token=>{
   if(!confirmLocal())return;
