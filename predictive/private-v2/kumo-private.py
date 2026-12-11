@@ -7,6 +7,7 @@ from pathlib import Path
 P=argparse.ArgumentParser()
 g=P.add_mutually_exclusive_group(required=True)
 g.add_argument("--prepare",action="store_true")
+g.add_argument("--self-test",action="store_true")
 g.add_argument("--input",type=Path)
 P.add_argument("--out",type=Path,default=Path("ignis-kumo-metricas.json"))
 args=P.parse_args()
@@ -45,11 +46,11 @@ def infer(model,context,query):
     result=list(map(float,frame[col]))
     if len(result)!=len(query) or any(not math.isfinite(p) or not 0<=p<=1 for p in result):raise ValueError("Escore inválido")
     return result
-if args.prepare:
+if args.prepare or args.self_test:
     model=sdm.models.KumoTabular(task="classification",size="medium",device="cpu")
     fake=[{"x":[float(i%5+j/10) for j in range(17)],"y":i%2} for i in range(20)]
     infer(model,fake,fake[:2])
-    print("Preparação concluída somente com dados fictícios. Desconecte a rede antes da análise privada.")
+    print("Teste fictício concluído. Ambiente local disponível.")
     raise SystemExit(0)
 if args.input.resolve()==args.out.resolve():raise ValueError("Saída não pode sobrescrever a entrada")
 if args.input.stat().st_size>30_000_000:raise ValueError("Arquivo maior que limite")

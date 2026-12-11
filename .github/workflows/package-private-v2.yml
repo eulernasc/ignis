@@ -1,0 +1,36 @@
+name: IGNIS - atualização kit Windows V2
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths: ['predictive/private-kit-v2/**','predictive/private-v2/kumo-private.py','predictive/prospective/score-private.py','.github/workflows/package-private-v2.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Empacotar apenas código público
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path kit | Out-Null
+          Copy-Item predictive/private-kit-v2/IGNIS-KUMO.cmd,predictive/private-kit-v2/launcher.py,predictive/private-kit-v2/README.md kit/
+          Copy-Item predictive/private-v2/kumo-private.py kit/
+          Copy-Item predictive/prospective/score-private.py kit/
+          python -c "import hashlib,json,pathlib; p=pathlib.Path('kit'); (p/'manifest-v2.json').write_text(json.dumps({'schema':'ignis-private-kit-v2','files':{f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in p.iterdir()}}),encoding='utf-8')"
+          python -m py_compile kit/launcher.py kit/kumo-private.py kit/score-private.py
+          python kit/launcher.py --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Remove-Item -Recurse -Force kit/__pycache__
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IGNIS-Kumo-Atualizacao-Windows-V2
+          path: kit/
+          if-no-files-found: error
+          retention-days: 30
