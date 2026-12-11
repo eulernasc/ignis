@@ -1,5 +1,5 @@
 /* Private prospective UI, mounted only while the ADM Master page is active. */
-import {mountProspective} from './admin-ui.mjs?v=2026.12.11.design1';
+import {mountProspective} from './admin-ui.mjs?v=2026.12.11.design2';
 let panel=null,owner=null;
 const root=()=>document.getElementById('ignis-prospective-panel');
 const current=()=>window._authUser;
@@ -27,8 +27,20 @@ function prepareLayout(){
  #page-predictive .ignis-pred-status:empty{display:none}
  #page-predictive .ignis-pred-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 18px}
  #page-predictive .ignis-pred-file{display:grid;gap:8px;font-size:12px;color:var(--text2);min-width:0}
- #page-predictive .ignis-pred-file input{width:100%;min-width:0;box-sizing:border-box;font:inherit;padding:10px}
- #page-predictive .ignis-pred-file input::file-selector-button{background:var(--bg2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 8px;margin-right:8px;cursor:pointer}
+ #page-predictive .ignis-pred-file>span{font-weight:600;color:var(--text2)}
+ #page-predictive .ignis-pred-file input[hidden]{display:none!important}
+ #page-predictive .ignis-pred-file-shell{display:flex;align-items:center;gap:12px;min-width:0;padding:9px 10px 9px 14px;background:var(--bg);border:1px solid var(--border);border-radius:10px}
+ #page-predictive .ignis-pred-file-shell:focus-within{border-color:var(--accent)}
+ #page-predictive .ignis-pred-file-shell>.ui-icon{flex:0 0 20px;width:20px;height:20px;color:var(--accent)}
+ #page-predictive .ignis-pred-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text2)}
+ #page-predictive .ignis-pred-file-name.has-file{color:var(--text)}
+ #page-predictive .ignis-pred-file-button{flex:0 0 auto;white-space:nowrap;padding:8px 12px!important;font-size:12px!important}
+ #page-predictive .ignis-pred-file-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ #page-predictive .ignis-pred-file-button:disabled{opacity:.45;cursor:not-allowed;transform:none!important}
+ #page-predictive .ignis-pred-table-wrap{scrollbar-width:thin;scrollbar-color:#38414c #141a22}
+ #page-predictive .ignis-pred-table-wrap::-webkit-scrollbar{height:6px}
+ #page-predictive .ignis-pred-table-wrap::-webkit-scrollbar-track{background:#141a22}
+ #page-predictive .ignis-pred-table-wrap::-webkit-scrollbar-thumb{background:#38414c;border-radius:8px}
  #page-predictive .ignis-pred-help{border-top:1px solid var(--border);margin-top:16px;padding-top:12px;color:var(--text2);font-size:12px;line-height:1.6}
  #page-predictive .ignis-pred-help summary,#page-predictive .ignis-pred-extra>summary{cursor:pointer;font-weight:600;color:var(--text)}
  #page-predictive .ignis-pred-help p{margin:8px 0 0}
@@ -50,6 +62,8 @@ function prepareLayout(){
  #page-predictive #ignis-prospective-panel[hidden]{display:none!important}
  @media(max-width:768px){
  #page-predictive .ignis-pred-files{grid-template-columns:minmax(0,1fr)}
+ #page-predictive .ignis-pred-file-shell{gap:8px;padding:8px}
+ #page-predictive .ignis-pred-file-button{padding:8px!important}
  #page-predictive .ignis-pred-actions .btn{flex:1 1 100%;justify-content:center}
  #page-predictive .ignis-pred-section{padding:16px!important}
  #page-predictive .ignis-pred-kpis .kpi-card{min-width:0}
@@ -66,6 +80,10 @@ function prepareLayout(){
  const oldTitle=audit.querySelector('.page-title');if(oldTitle)oldTitle.remove();
  const auditBox=extra('Diagnóstico do histórico e pacote privado',audit);
  const labBox=extra('Laboratório de simulação (dados fictícios)',frame);
+ frame.style.colorScheme='dark';
+ frame.style.background='var(--bg2)';
+ // Keep the original sandbox; only load the new visual revision of the local laboratory.
+ frame.src='predictive/IGNIS-LAB.html?v=2026.12.11.design2';
  page.prepend(header,notice);page.append(panel,auditBox,labBox);
  page.dataset.predLayout='1';
 }
