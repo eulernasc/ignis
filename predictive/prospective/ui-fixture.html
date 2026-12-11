@@ -1,0 +1,13 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>IGNIS teste fictício</title><body><div id="root"></div><script type="module">
+import {mountProspective} from './admin-ui.mjs';
+const date=n=>new Date(Date.UTC(2026,10,16+n)).toISOString().slice(0,10);
+const s={abastecimentos:[],maquinas:[],semanas:{}};
+for(let w=0;w<24;w++){
+ const i=w*7;
+ s.semanas['w'+w]={dataIni:date(i),dataFim:date(i+6),importedAt:date(i+7)};
+ for(let a=0;a<24;a++)s.abastecimentos.push({placa:'SYN'+a,tipoIgnis:'pesada',data:date(i),periodoId:'w'+w,litros:100,horas:(a+w)%3===0?75:105,metaIdeal:1,operacao:'SYNTHETIC',combustivel:'DIESEL'});
+}
+window.fixture=s;window.saved=[];window.allowed=true;window.currentDay=date(165);
+window.panel=mountProspective(document.getElementById('root'),{authorized:()=>window.allowed,getInput:()=>s,today:()=>window.currentDay,confirmLocal:()=>true,save:p=>window.saved.push(p)});
+window.ready=true;
+</script></body></html>

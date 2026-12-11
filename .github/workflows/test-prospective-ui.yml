@@ -1,0 +1,23 @@
+name: IGNIS - interface prospectiva experimental
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths: ['predictive/prospective/admin-ui.mjs','predictive/prospective/ui-*','.github/workflows/test-prospective-ui.yml']
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/ignis-ui.log 2>&1 &
+          node predictive/prospective/ui-browser.mjs

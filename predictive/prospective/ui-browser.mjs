@@ -1,0 +1,43 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+const browser=await chromium.launch({headless:true});
+try{
+ const page=await browser.newPage();const errors=[],external=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',route=>{if(!route.request().url().startsWith('http://127.0.0.1:8765/')){external.push(route.request().url());return route.abort();}return route.continue();});
+ await page.goto('http://127.0.0.1:8765/predictive/prospective/ui-fixture.html');
+ await page.waitForFunction(()=>window.ready);
+ const find=k=>page.locator('[data-p="'+k+'"]');
+ assert.equal(await find('forecast').isDisabled(),true);
+ await find('capture').click();
+ await page.waitForFunction(()=>!document.querySelector('[data-p=forecast]').disabled);
+ assert.match(await find('capture-status').textContent(),/24/);
+ await find('forecast').click();await find('snapshot').click();
+ await page.waitForFunction(()=>window.saved.length===2);
+ const parts=await page.evaluate(()=>window.saved);
+ const forecast=JSON.parse(parts[0].content),snapshot=JSON.parse(parts[1].content);
+ assert.equal(forecast.batchId,snapshot.batchId);assert.ok(!('secret' in forecast));
+ const scores={schema:'ignis-forecast-scores-v1',source:'current_snapshot_only',batchId:snapshot.batchId,capturedOn:snapshot.capturedOn,targetStart:snapshot.targetStart,targetEnd:snapshot.targetEnd,scoredOn:snapshot.capturedOn,model:'kumo-medium-512-v1',thresholds:{kumo:.5,logistic:.5,hybrid:.5},rows:forecast.query.map(r=>({id:r.id,kumo:.7,logistic:.3,hybrid:.5}))};
+ await find('key').setInputFiles({name:'snapshot.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(snapshot))});
+ await find('scores').setInputFiles({name:'scores.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(scores))});
+ await find('evaluate').click();
+ await page.waitForFunction(()=>document.querySelector('[data-p=result]').textContent.includes('Não foi possível'));
+ assert.equal(await find('metrics').isDisabled(),true);
+ await page.evaluate(({start,end})=>{
+  const addDays=(d,n)=>new Date(Date.parse(d)+86400000*n).toISOString().slice(0,10);
+  fixture.semanas.future={dataIni:start,dataFim:end,importedAt:addDays(end,1)};
+  for(let a=0;a<24;a++)fixture.abastecimentos.push({placa:'SYN'+a,tipoIgnis:'pesada',data:start,periodoId:'future',litros:100,horas:a%3===0?75:105,metaIdeal:1,operacao:'SYNTHETIC',combustivel:'DIESEL'});
+  window.currentDay=addDays(end,2);
+ },{start:snapshot.targetStart,end:snapshot.targetEnd});
+ await find('evaluate').click();
+ await page.waitForFunction(()=>!document.querySelector('[data-p=metrics]').disabled);
+ assert.match(await find('result').textContent(),/24\/24/);
+ await find('metrics').click();await page.waitForFunction(()=>window.saved.length===3);
+ const metrics=JSON.parse(await page.evaluate(()=>window.saved[2].content));
+ assert.equal(metrics.coverage,1);assert.equal(metrics.metrics.kumo.tp,8);
+ assert.ok(!('pairs' in metrics)&&!('secret' in metrics)&&!('rows' in metrics));
+ await page.evaluate(()=>{window.allowed=false;window.panel.refresh();});
+ assert.equal(await find('capture').isDisabled(),true);assert.equal(await find('metrics').isDisabled(),true);
+ assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+ console.log('OK: fluxo administrativo fictício no Chromium, exportações explícitas, bloqueio temporal e ADM, métricas agregadas, sem requisições externas.');
+}finally{await browser.close();}
