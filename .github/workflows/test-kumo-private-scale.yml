@@ -1,0 +1,78 @@
+name: Kumo privado - carga realista sintética
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths: ['.github/workflows/test-kumo-private-scale.yml']
+permissions:
+  contents: read
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1fcd877be80246e4466a5435441c89209434bacd
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Preparar CPU com dados fictícios
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.7.1
+          python -m pip install structured-data-models==0.2.1 pandas scikit-learn==1.7.2
+          python predictive/kumo-private.py --prepare
+      - name: Gerar carga sintética equivalente em tamanho
+        run: |
+          python - <<'PY'
+          import json,random,math
+          rng=random.Random(17409)
+          features="margin delta prior_margin age gap duration prior_duration heavy light history_count history_mean history_volatility history_weighted history_low_fraction history_min history_max margin_vs_history".split()
+          def make(n,start,weeks):
+              rows=[]
+              for i in range(n):
+                  g=i%3
+                  avg=rng.gauss(5,11)
+                  margin=avg+rng.gauss(0,8)
+                  prior=avg+rng.gauss(0,8)
+                  vol=rng.uniform(1,18)
+                  age=rng.randrange(8,29)
+                  gap=rng.randrange(1,15)
+                  duration=rng.choice([3,5,7,7,7,14,21])
+                  hcount=rng.randrange(2,12)
+                  rate=1/(1+math.exp(max(-30,min(30,(avg+5+.25*margin+.2*(margin-prior))/7))))
+                  y=int(rng.random()<rate)
+                  cut=start+7*(i%weeks)
+                  x=[margin,margin-prior,prior,age,gap,duration,7,int(g==0),int(g==1),hcount,avg,vol,avg+rng.gauss(0,2),min(1,max(0,.3-avg/50)),avg-vol,avg+vol,margin-avg]
+                  rows.append(dict(cut=cut,available=cut+10,x=[float(v) for v in x],y=y))
+              return rows
+          data=dict(schema="ignis-private-kumo-v1",source="current_snapshot_only",historicallyVerified=False,holdoutPreviouslyInspected=True,horizon=7,features=features,splits=dict(train=make(3255,0,12),calibration=make(2182,105,5),test=make(2644,154,5)))
+          with open('/tmp/synthetic-scale.json','w') as f:json.dump(data,f)
+          PY
+      - name: Executar benchmark offline em escala
+        run: |
+          /usr/bin/time -v python predictive/kumo-private.py --input /tmp/synthetic-scale.json --out /tmp/synthetic-scale-result.json
+      - name: Confirmar cobertura e saída agregada
+        run: |
+          python - <<'PY'
+          import json
+          r=json.load(open('/tmp/synthetic-scale-result.json'))
+          assert r['context_count']==512
+          assert (r['train_count'],r['calibration_count'],r['test_count'])==(3255,2182,2644)
+          assert r['operationally_validated'] is False
+          assert 'splits' not in r and 'rows' not in r
+          for name in ['kumo','logistic','hybrid','persistence','trend']:
+              m=r['results'][name]['metrics']
+              assert m['n']==2644 and sum(m[k] for k in ['tp','fp','tn','fn'])==2644
+          print('Cobertura integral da carga sintética confirmada.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kumo-private-scale-synthetic
+          path: /tmp/synthetic-scale-result.json
+          if-no-files-found: error
+          retention-days: 7
