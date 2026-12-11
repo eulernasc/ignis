@@ -419,17 +419,17 @@ function ignisPlanFilterMarkup({period,months,mon,faixaFilter,groupFilter,status
      caption:"Operação",title:"Operações",subtitle:"Selecione uma ou mais operações",
      allLabel:"Todas as operações",countLabel:"operações",placeholder:"Buscar operação",
      className:"ignis-filter-operation",allowEmpty:true,emptyLabel:"Nenhuma operação",options:operations.map(op=>[op,op]),
-     initial:operacaoFilter?[operacaoFilter]:[],onApply:()=>ignisPlanRender()})}
+     initial:operacaoFilter?[operacaoFilter]:null,onApply:()=>ignisPlanRender()})}
    ${window.ignisMultiFilter.render("planPlate",{
      caption:"Placa / equipamento",title:"Placas",subtitle:"Selecione uma ou mais placas",
      allLabel:"Todas as placas",countLabel:"placas",placeholder:"Buscar placa",
      className:"ignis-filter-plate",allowEmpty:true,emptyLabel:"Nenhuma placa",options:placas.map(placa=>[placa,placa]),
-     initial:placaFilter?[placaFilter]:[],onApply:()=>ignisPlanRender()})}
+     initial:placaFilter?[placaFilter]:null,onApply:()=>ignisPlanRender()})}
    ${window.ignisMultiFilter.render("planGroup",{
      caption:"Tipo de veículo",title:"Tipos de veículo",subtitle:"Selecione um ou mais tipos",
      allLabel:"Todos os tipos",countLabel:"tipos",placeholder:"Buscar tipo",
      className:"ignis-filter-group",allowEmpty:true,emptyLabel:"Nenhum tipo",options:Object.entries(labels),
-     initial:groupFilter?[groupFilter]:[],onApply:()=>ignisPlanRender()})}
+     initial:groupFilter?[groupFilter]:null,onApply:()=>ignisPlanRender()})}
    <label class="ignis-filter-control ignis-filter-status"><span class="ignis-filter-caption">Situação</span>
      <select class="ignis-filter-field" onchange="window._ignisPlanStatus=this.value;ignisPlanRender()">
        ${selectOptions([
@@ -718,9 +718,16 @@ function ignisPlanRender(){
   const operations=[...new Set(rowsByGroup.map(x=>String(x.operacao||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
   const opsBefore=window.ignisMultiFilter.selected('planOperation');
   const matchedOps=opsBefore instanceof Set?new Set([...opsBefore].filter(op=>operations.includes(op))):null;
-  const opsForPlates=opsBefore instanceof Set&&opsBefore.size>0&&!matchedOps.size?null:matchedOps;
+  // Uma seleção antiga pode deixar de existir ao mudar mês/tipo. Não
+  // confundir essa invalidação com uma seleção vazia deliberada do usuário.
+  const staleOps=opsBefore instanceof Set&&opsBefore.size>0&&!matchedOps.size;
+  if(staleOps)window.ignisMultiFilter.reset('planOperation');
+  const opsForPlates=staleOps?null:matchedOps;
   const placas=[...new Set(rowsByGroup.filter(x=>opsForPlates===null||opsForPlates.has(x.operacao)).map(x=>x.placa))]
     .sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const platesBefore=window.ignisMultiFilter.selected('planPlate');
+  if(platesBefore instanceof Set&&platesBefore.size>0&&![...platesBefore].some(p=>placas.includes(p)))
+    window.ignisMultiFilter.reset('planPlate');
   const uncovered=rows.filter(x=>!x.ocorrencias.length).length;
   const unresolved=cases.filter(t=>ignisPlanActionState(t)!=='realizada').length;
   const done=cases.filter(t=>ignisPlanActionState(t)==='realizada').length;

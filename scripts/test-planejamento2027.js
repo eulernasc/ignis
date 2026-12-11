@@ -65,6 +65,24 @@ async function main(){
   assert.match(page.innerHTML,/imf-planGroup/);
   assert.match(page.innerHTML,/Todas as operações/);
   assert.match(page.innerHTML,/Todas as placas/);
+  for(const k of ['planOperation','planPlate','planGroup'])
+    assert.equal(window.ignisMultiFilter.selected(k),null,'Abertura inicial inclui todos: '+k);
+  assert.match(page.innerHTML, /2 veículo\(s\) encontrado\(s\)/);
+  // Escolher um tipo sem registros não pode deixar operação/placa vazias
+  // permanentemente ao voltar a um tipo com dados.
+  window.ignisMultiFilter.setSelection('planOperation',['Ribas']);
+  window.ignisMultiFilter.setSelection('planPlate',['RHT5F20']);
+  window.ignisMultiFilter.setSelection('planGroup',['maquinas']);
+  assert.equal(window.ignisMultiFilter.selected('planOperation'),null);
+  assert.equal(window.ignisMultiFilter.selected('planPlate'),null);
+  window.ignisMultiFilter.setSelection('planGroup',['pesada']);
+  assert.match(page.innerHTML, /2 veículo\(s\) encontrado\(s\)/);
+  window.ignisMultiFilter.setSelection('planOperation',[]);
+  assert.equal(window.ignisMultiFilter.selected('planOperation').size,0);
+  assert.match(page.innerHTML, /0 veículo\(s\) encontrado\(s\)/);
+  context.ignisPlanResetFilters();
+  assert.match(page.innerHTML, /2 veículo\(s\) encontrado\(s\)/);
+  assert.equal(saves,0,'Filtrar não grava dados');
   assert.equal(context.ignisPlanSummary('2026-11').length,2);
   assert.equal(context.ignisPlanSummary('2026-11').filter(x=>x.acima).length,1);
   window._ignisPlanFaixa='acima';
