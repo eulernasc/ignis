@@ -1,0 +1,39 @@
+name: IGNIS - empacotar executor privado Windows
+on:
+  push:
+    branches: [feature/inteligencia-preditiva]
+    paths: ['predictive/private-kit/**','.github/workflows/package-private-kit.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1fcd877be80246e4466a5435441c89209434bacd
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Montar kit somente com código público
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path kit | Out-Null
+          Copy-Item predictive/private-kit/IGNIS-KUMO.cmd,predictive/private-kit/launcher.py,predictive/private-kit/README.md kit/
+          Copy-Item release-source/predictive/kumo-private.py kit/
+          python -c "import hashlib,json,pathlib; p=pathlib.Path('kit'); (p/'manifest.json').write_text(json.dumps({'sha256':hashlib.sha256((p/'kumo-private.py').read_bytes()).hexdigest(),'source_commit':'1fcd877be80246e4466a5435441c89209434bacd'}),encoding='utf-8')"
+          python -m py_compile kit/launcher.py kit/kumo-private.py
+          python kit/launcher.py --check
+          Remove-Item -Recurse -Force kit/__pycache__
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IGNIS-Kumo-Privado-Windows
+          path: kit/
+          if-no-files-found: error
+          retention-days: 30
