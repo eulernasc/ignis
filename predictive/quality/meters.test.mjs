@@ -67,3 +67,31 @@ test('O2P: cabeçalho na nona linha, tipo de veículo prevalece sobre Tipo de im
  assert.equal(d.stats.excluded,2);
  assert.equal(audit(d.readings).issues[0].code,'IMPOSSIBLE_HOURS');
 });
+
+const o2pRow=(data,valor,tipo='ESCAVADEIRA',extra={})=>({Placa:'SYN0001',Data:data,Odometro:valor,'Tipo de Veículo':tipo,'Km Real':10,'Km Ideal':12,'Litros Abast.':150,'Média Ideal':2,'Média Real':1.8,Combustível:'Diesel',...extra});
+test('O2P: 14 horas em 11 minutos é revisão de horário, não erro crítico',()=>{
+ const rows=[o2pRow('30/11/2026 09:21:36',18399),o2pRow('30/11/2026 09:32:35',18413)];
+ const r=run(rows).issues[0];
+ assert.equal(r.code,'CLOCK_MISMATCH');assert.equal(r.severity,'review');assert.equal(r.max,25);
+ assert.equal(r.previousTime,'09:21:36');assert.equal(r.currentTime,'09:32:35');
+ assert.equal(r.currentLiters,150);assert.equal(r.target,2);assert.equal(r.reportedMean,1.8);
+ assert.ok(r.recordedLimit>1.18&&r.recordedLimit<1.19);
+ assert.equal(run(rows,{trustO2pClock:true}).issues[0].code,'IMPOSSIBLE_HOURS');
+});
+test('O2P: 35 horas entre 07h e 22h do dia seguinte são plausíveis',()=>{
+ assert.equal(run([o2pRow('01/12/2026 07:00',8700),o2pRow('02/12/2026 22:00',8735)]).issues.length,0);
+});
+test('O2P: salto extremo continua crítico mesmo com relógio não confirmado',()=>{
+ const r=run([o2pRow('01/12/2026 07:00',8700),o2pRow('08/12/2026 22:00',15000)]).issues[0];
+ assert.equal(r.code,'IMPOSSIBLE_HOURS');assert.equal(r.severity,'critical');assert.equal(r.max,193);
+});
+test('O2P: regressão no mesmo dia revisa ordem, em datas distintas é crítica',()=>{
+ const a=o2pRow('01/12/2026 07:00',8700);
+ assert.equal(run([a,o2pRow('01/12/2026 22:00',8690)]).issues[0].code,'CLOCK_ORDER');
+ assert.equal(run([a,o2pRow('02/12/2026 22:00',8500)]).issues[0].code,'REGRESSION');
+});
+test('O2P: caminhão pode rodar 1200 km em dois dias e 15000 km aciona triagem',()=>{
+ const a=o2pRow('01/12/2026 07:00',10000,'CAVALO 6X4');
+ assert.equal(run([a,o2pRow('03/12/2026 07:00',11200,'CAVALO 6X4')]).issues.length,0);
+ assert.equal(run([a,o2pRow('02/12/2026 07:00',25000,'CAVALO 6X4')]).issues[0].code,'HIGH_DISTANCE');
+});

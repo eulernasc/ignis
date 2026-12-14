@@ -1,6 +1,6 @@
 /* Private prospective UI, mounted only while the ADM Master page is active. */
 import {mountProspective} from './admin-ui.mjs?v=2026.12.11.design2';
-import {mountQuality} from '../quality/ui.mjs?v=quality2';
+import {mountQuality} from '../quality/ui.mjs?v=quality3';
 let panel=null,quality=null,owner=null;
 const root=()=>document.getElementById('ignis-prospective-panel');
 const current=()=>window._authUser;
