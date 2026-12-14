@@ -1,0 +1,23 @@
+name: IGNIS - integridade de medidores
+on:
+  push:
+    branches: [feature/integridade-medidores]
+    paths: ['predictive/quality/**','predictive/prospective/entry.mjs','.github/workflows/test-integridade-medidores.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar regras de medidores
+        run: |
+          node --check predictive/quality/ui.mjs
+          node --check predictive/prospective/entry.mjs
+          node --test predictive/quality/meters.test.mjs predictive/prospective/controller.test.mjs predictive/prospective/local-shadow.test.mjs
