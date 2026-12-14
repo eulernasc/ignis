@@ -1,0 +1,23 @@
+name: IGNIS - contrato Nemotron experimental
+on:
+  push:
+    branches: [feature/nemotron-lab]
+    paths: ['predictive/nemotron/**','.github/workflows/test-nemotron-lab.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validar contrato sem modelo, credenciais ou dados privados
+        working-directory: predictive/nemotron
+        run: |
+          python -m py_compile lab.py test_lab.py
+          python -m unittest -v test_lab.py
