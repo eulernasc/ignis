@@ -34,15 +34,15 @@ export function dateInterval(v,{date1904=false}={}){
 const FIELDS={
  plate:['placa','placa veiculo','placa do veiculo','placa equipamento','placa do equipamento'],
  date:['data hora','datahora','data hora abastecimento','data hora inicial','data abastecimento','dataabastecimento','data do abastecimento','dt abastecimento','data transacao','datatransacao','data da transacao','data','data leitura'],
- type:['tipo ignis','tipoignis','tipo de veiculo','tipo veiculo','tipo','categoria'],
+ type:['tipo ignis','tipoignis','tipo de veiculo','tipo veiculo','categoria','tipo'],
  operation:['operacao'],fuel:['combustivel','tipo de combustivel','produto','produto combustivel']
 };
 export function category(v){
  const s=normalize(v);
  if(/empilhadeira|moffett/.test(s))return 'empilhadeira';
- if(/maquina|trator|equipamento florestal/.test(s))return 'maquina';
- if(/pesad|caminhao|carreta|cavalo mecanico/.test(s))return 'pesada';
- if(/leve|automovel|utilitario/.test(s))return 'leve';
+ if(/maquina|trator|equipamento florestal|escavadeira|retroescavadeira|carregadeira|motoniveladora|\b185 cv\b/.test(s))return 'maquina';
+ if(/pesad|caminhao|carreta|cavalo|truck|toco|microonibus|onibus|\b3 4\b/.test(s))return 'pesada';
+ if(/leve|automovel|utilitario|\bvan\b/.test(s))return 'leve';
  return '';
 }
 export function meterField(key){
@@ -55,19 +55,28 @@ export function meterField(key){
  if(k||/\b(km|quilometragem) (atual|final|acumulado|acumulada)\b/.test(s))return 'km';
  return '';
 }
-export function extract(rows,{source='',date1904=false,categoryFor=()=>''}={}){
+export function findHeaderRow(rows){
+ return rows.findIndex(row=>{
+  const h=(row||[]).map(normalize);
+  return FIELDS.plate.some(k=>h.includes(k))&&FIELDS.date.some(k=>h.includes(k))&&row.some(k=>meterField(k));
+ });
+}
+export function extract(rows,{source='',date1904=false,categoryFor=()=>'',headerRow=0}={}){
  const out=[],stats={rows:0,withoutPlate:0,invalidDate:0,withoutReading:0,unknownUnit:0,excluded:0,unsupportedSheet:0};
  if(!Array.isArray(rows)||!rows.length)return {readings:out,stats};
  const headers=[...new Set(rows.slice(0,30).flatMap(r=>Object.keys(r||{})))];
  const keys=Object.fromEntries(Object.entries(FIELDS).map(([k,names])=>[k,names.map(n=>headers.find(h=>normalize(h)===n)).find(Boolean)]));
- const meters=headers.map(k=>[k,meterField(k)]).filter(([,m])=>m);
+ const normalized=headers.map(normalize);
+ // O2P uses one accumulated Odometro column for both vehicles and machines.
+ const o2p=['placa','data','odometro','tipo de veiculo','km real','km ideal','litros abast'].every(k=>normalized.includes(k));
+ const meters=headers.map(k=>[k,o2p&&normalize(k)==='odometro'?'misto':meterField(k)]).filter(([,m])=>m);
  if(!keys.plate||!keys.date||!meters.length){stats.unsupportedSheet=1;return {readings:out,stats};}
  rows.forEach((r,i)=>{
   stats.rows++;
   const plate=String(r[keys.plate]??'').trim().toUpperCase().replace(/\s+/g,'');
   if(!plate){stats.withoutPlate++;return;}
   const type=category(r[keys.type])||category(categoryFor(plate));
-  if(type==='empilhadeira'||/^EMP/.test(plate)||normalize(r[keys.fuel]).includes('arla')){stats.excluded++;return;}
+  if(type==='empilhadeira'||/^EMP/.test(plate)||normalize(r[keys.fuel]).includes('arla')||(o2p&&!/diesel|gasolina|etanol|alcool/.test(normalize(r[keys.fuel])))){stats.excluded++;return;}
   const time=dateInterval(r[keys.date],{date1904});
   if(!time){stats.invalidDate++;return;}
   let count=0;
@@ -76,7 +85,7 @@ export function extract(rows,{source='',date1904=false,categoryFor=()=>''}={}){
    const unit=m==='misto'?(type==='maquina'?'h':type==='leve'||type==='pesada'?'km':''):m;
    if(!unit){stats.unknownUnit++;continue;}
    if((type==='maquina'&&unit==='km')||(['pesada','leve'].includes(type)&&unit==='h')){stats.unknownUnit++;continue;}
-   out.push({plate,type,unit,value:val,...time,operation:String(r[keys.operation]??''),source,field,row:i+2});
+   out.push({plate,type,unit,value:val,...time,operation:String(r[keys.operation]??''),source,field,row:headerRow+i+2});
    count++;
   }
   if(!count)stats.withoutReading++;

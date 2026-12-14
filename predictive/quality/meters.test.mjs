@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {audit,extract,dateInterval,number} from './meters.mjs';
+import {audit,extract,dateInterval,number,findHeaderRow} from './meters.mjs';
 const row=(data,value,extra={})=>({Placa:'MAQ001',Data:data,'Horímetro':value,Combustível:'DIESEL',Tipo:'Máquina',...extra});
 const run=(rows,opts)=>audit(extract(rows).readings,opts);
 test('salto impossível entre semanas e meses, independente de ordenação',()=>{
@@ -52,4 +52,18 @@ test('datas inválidas, serial Excel, formatação e números ausentes',()=>{
 });
 test('placas ou unidades diferentes não são comparadas',()=>{
  const r=run([row('2026-12-01',8700),row('2026-12-02',15000,{Placa:'MAQ002'})]);assert.equal(r.stats.comparisons,0);
+});
+
+test('O2P: cabeçalho na nona linha, tipo de veículo prevalece sobre Tipo de importação',()=>{
+ const header=['Usuário','Data','Operação','Placa','Tipo','Posto','Combustível','Valor Litro','Litros Abast.','Valor Total','Motorista','Odometro','Segmento','Marca','Modelo','Tipo de Veículo','Ano de Fabricação','Km Ideal','Km Real','Variação Km','Média Ideal','Média Real'];
+ const pre=[...Array.from({length:8},()=>['Gestão de Abastecimentos']),header];
+ assert.equal(findHeaderRow(pre),8);
+ const make=(p,t,v,d,fuel='Diesel')=>Object.fromEntries(header.map(k=>[k,({'Data':d,'Placa':p,'Tipo':'Importação','Combustível':fuel,'Odometro':v,'Tipo de Veículo':t,'Litros Abast.':10,'Km Ideal':5,'Km Real':4})[k]??'']));
+ const rows=[make('SYN01','ESCAVADEIRA SOBRE ESTEIRA',8700,'30/11/2026 14:44:13'),make('SYN01','ESCAVADEIRA SOBRE ESTEIRA',15000,'07/12/2026 14:44:13'),make('SYN02','CAVALO 6X4',10000,'30/11/2026 14:44:13'),make('SYN03','UTILITARIO PEQUENO',2000,'30/11/2026 14:44:13'),make('SYN04','Não Informado',2000,'30/11/2026 14:44:13'),make('SYN05','EMPILHADEIRA',100,'30/11/2026 14:44:13'),make('SYN06','CAVALO 6X4',1000,'30/11/2026 14:44:13','ARLA')];
+ const d=extract(rows,{headerRow:8});
+ assert.deepEqual(d.readings.map(r=>r.unit),['h','h','km','km']);
+ assert.equal(d.readings[0].row,10);
+ assert.equal(d.stats.unknownUnit,1);
+ assert.equal(d.stats.excluded,2);
+ assert.equal(audit(d.readings).issues[0].code,'IMPOSSIBLE_HOURS');
 });
