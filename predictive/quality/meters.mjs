@@ -33,7 +33,7 @@ export function dateInterval(v,{date1904=false}={}){
 }
 const FIELDS={
  plate:['placa','placa veiculo','placa do veiculo','placa equipamento','placa do equipamento'],
- date:['data hora','data hora abastecimento','data hora inicial','data abastecimento','data do abastecimento','dt abastecimento','data transacao','data da transacao','data','data leitura'],
+ date:['data hora','datahora','data hora abastecimento','data hora inicial','data abastecimento','dataabastecimento','data do abastecimento','dt abastecimento','data transacao','datatransacao','data da transacao','data','data leitura'],
  type:['tipo ignis','tipoignis','tipo de veiculo','tipo veiculo','tipo','categoria'],
  operation:['operacao'],fuel:['combustivel','tipo de combustivel','produto','produto combustivel']
 };
@@ -111,7 +111,11 @@ export function audit(readings,{heavy=120,light=160,toleranceHours=1,toleranceKm
    const b=buckets[i],bl=limits(b);
    if(bl.min.value!==bl.max.value){
     stats.ambiguous++;
-    emit('AMBIGUOUS_ORDER','review',bl.min,bl.max,bl.max.value-bl.min.value,null,{note:'Leituras em intervalo sobreposto; ordem não confirmada.'});
+    const hours=(b.hi-b.lo)/HOUR,types=new Set(b.rows.map(r=>r.type).filter(Boolean));
+    const speed=types.size===1&&types.has('pesada')?heavy:types.size===1&&types.has('leve')?light:null;
+    const cap=bl.min.unit==='h'?hours+toleranceHours:speed===null?null:hours*speed+toleranceKm;
+    if(cap!==null&&bl.max.value-bl.min.value>cap)
+     emit('AMBIGUOUS_ORDER','review',bl.min,bl.max,bl.max.value-bl.min.value,cap,{hours,note:'Amplitude incompatível com o intervalo; ordem não confirmada.'});
    }
    if(!i)continue;
    const a=buckets[i-1],al=limits(a);stats.comparisons++;
