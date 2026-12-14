@@ -1,4 +1,4 @@
-import {extract,audit} from './meters.mjs';
+import {extract,audit,findHeaderRow} from './meters.mjs?v=quality2';
 const LABELS={NEGATIVE:'Leitura negativa',REGRESSION:'Medidor regressivo',IMPOSSIBLE_HOURS:'Horas fisicamente incompatíveis',HIGH_DISTANCE:'Distância acima do limite',REPEATED:'Leitura repetida',AMBIGUOUS_ORDER:'Leituras incompatíveis sem ordem confirmada',AMBIGUOUS_CHANGE:'Variação ambígua'};
 const num=v=>v==null?'—':Number(v).toLocaleString('pt-BR',{maximumFractionDigits:2});
 const LIMIT_BYTES=30_000_000,LIMIT_ROWS=250_000,LIMIT_FILES=20,PAGE=40;
@@ -77,8 +77,12 @@ export function mountQuality(root,{authorized,categoryFor=()=>''}){
      const ws=wb.Sheets[sheet];if(!ws['!ref'])continue;
      const range=globalThis.XLSX.utils.decode_range(ws['!ref']);allRows+=range.e.r-range.s.r+1;
      if(allRows>LIMIT_ROWS)throw Error('limit');
-     const rows=globalThis.XLSX.utils.sheet_to_json(ws,{defval:'',raw:true});
-     const data=extract(rows,{source:file.name+' / '+sheet,date1904,categoryFor});
+     const preview=globalThis.XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,blankrows:true,range:{s:range.s,e:{r:Math.min(range.e.r,range.s.r+59),c:range.e.c}}});
+     const headerIndex=findHeaderRow(preview);
+     if(headerIndex<0){totals.unsupportedSheet++;continue;}
+     const headerRow=range.s.r+headerIndex;
+     const rows=globalThis.XLSX.utils.sheet_to_json(ws,{defval:'',raw:true,range:headerRow,blankrows:false});
+     const data=extract(rows,{source:file.name+' / '+sheet,date1904,categoryFor,headerRow});
      readings.push(...data.readings);
      for(const k of Object.keys(totals))totals[k]+=data.stats[k];
     }
@@ -88,7 +92,7 @@ export function mountQuality(root,{authorized,categoryFor=()=>''}){
    report=audit(readings,{heavy,light});
    for(const k of ['unique','equipment'])show(k,num(report.stats[k]));
    show('critical',num(report.issues.filter(x=>x.severity==='critical').length));show('review',num(report.issues.filter(x=>x.severity==='review').length));
-   show('status',num(totals.rows)+' linhas em abas reconhecidas · '+num(report.stats.comparisons)+' comparações · '+num(report.stats.duplicates)+' duplicatas ignoradas · '+num(totals.invalidDate)+' datas inválidas · '+num(totals.withoutReading)+' sem leitura utilizável · '+num(totals.unknownUnit)+' campos sem unidade compatível · '+num(totals.excluded)+' excluídos (ARLA/empilhadeiras) · '+num(totals.unsupportedSheet)+' abas não reconhecidas · '+num(report.stats.noCategory)+' comparações km sem limite de categoria.');
+   show('status',num(totals.rows)+' linhas em abas reconhecidas · '+num(report.stats.comparisons)+' comparações · '+num(report.stats.duplicates)+' duplicatas ignoradas · '+num(totals.invalidDate)+' datas inválidas · '+num(totals.withoutReading)+' sem leitura utilizável · '+num(totals.unknownUnit)+' campos sem unidade compatível · '+num(totals.excluded)+' excluídos (ARLA/empilhadeiras/outros combustíveis fora do escopo O2P) · '+num(totals.unsupportedSheet)+' abas não reconhecidas · '+num(report.stats.noCategory)+' comparações km sem limite de categoria.');
    page=0;el('results').hidden=false;render();
   }catch(e){if(alive&&authorized()&&token===generation)show('status',e.message==='limit'?'Limite de 250 mil linhas atingido. Divida os relatórios.':'Não foi possível ler ou analisar os relatórios. Confira o formato e as colunas.');}
   finally{busy=false;if(alive)enabled();}
