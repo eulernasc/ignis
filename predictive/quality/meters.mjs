@@ -139,7 +139,9 @@ export function audit(readings,{toleranceHours=1,trustO2pClock=false}={}){
    const minIncrease=bl.min.value-al.max.value, maxIncrease=bl.max.value-al.min.value;
    if(maxIncrease<0){
     const sameDay=bl.max.day===al.min.day;
-    emit(uncertain&&sameDay?'CLOCK_ORDER':'REGRESSION',uncertain&&sameDay?'review':'critical',al.min,bl.max,maxIncrease,null,{...detail,note:uncertain&&sameDay?'Conferir ordem real dos abastecimentos e eventual troca/reset.':'Conferir leitura, datas e eventual troca/reset de medidor.'});
+    const older=i>=2?buckets[i-2]:null;
+    const peak=unit==='km'&&older&&older.rows.length===1&&a.rows.length===1&&b.rows.length===1&&older.rows[0].value<=bl.max.value&&older.rows[0].day<al.min.day&&al.min.day<bl.max.day;
+    emit(uncertain&&sameDay?'CLOCK_ORDER':'REGRESSION',uncertain&&sameDay?'review':'critical',al.min,bl.max,maxIncrease,null,{...detail,note:peak?'Possível leitura anterior incorreta: '+older.rows[0].value+' → '+al.min.value+' → '+bl.max.value+'. Conferir os três registros; não atribuir o erro automaticamente à última leitura.':uncertain&&sameDay?'Conferir ordem real dos abastecimentos e eventual troca/reset.':'Conferir leitura, datas e eventual troca/reset de medidor.'});
    }else if(effectiveCap!==null&&minIncrease>effectiveCap){
     emit('IMPOSSIBLE_HOURS','critical',al.max,bl.min,minIncrease,effectiveCap,{...detail,note:'Excede a janela máxima '+(uncertain?'das datas informadas':'dos horários informados')+' mais a margem de horas. Confirmar datas e medidor.'});
    }else if(uncertain&&cap!==null&&minIncrease>cap){
