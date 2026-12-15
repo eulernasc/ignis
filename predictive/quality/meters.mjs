@@ -94,10 +94,10 @@ export function extract(rows,{source='',date1904=false,categoryFor=()=>'',header
 }
 const date=t=>new Date(t).toISOString().slice(0,10);
 const clock=r=>r?.exact?new Date(r.lo).toISOString().slice(11,19):null;
-export function audit(readings,{heavy=120,light=160,toleranceHours=1,toleranceKm=5,trustO2pClock=false}={}){
- if(![heavy,light,toleranceHours,toleranceKm].every(Number.isFinite)||heavy<=0||light<=0||toleranceHours<0||toleranceKm<0)throw Error('Limites inválidos');
+export function audit(readings,{toleranceHours=1,trustO2pClock=false}={}){
+ if(!Number.isFinite(toleranceHours)||toleranceHours<0)throw Error('Margem de horas inválida');
  const groups=new Map(),seen=new Set(),issues=[];
- const stats={input:readings.length,duplicates:0,invalid:0,unique:0,equipment:0,comparisons:0,ambiguous:0,noCategory:0};
+ const stats={input:readings.length,duplicates:0,invalid:0,unique:0,equipment:0,comparisons:0,ambiguous:0};
  const emit=(code,severity,prev,cur,delta,max,extra={})=>issues.push({code,severity,plate:cur.plate,unit:cur.unit,type:cur.type,operation:cur.operation,previous:prev?.value??null,current:cur.value,previousDate:prev?date(prev.day):null,currentDate:date(cur.day),delta,max,previousSource:prev?.source??'',currentSource:cur.source,previousTime:clock(prev),currentTime:clock(cur),previousLiters:prev?.liters??null,currentLiters:cur.liters??null,target:cur.target??null,reportedMean:cur.reportedMean??null,previousRow:prev?.row??null,currentRow:cur.row??null,...extra});
  for(const r of readings){
   if(!r?.plate||!['h','km'].includes(r.unit)||![r.lo,r.hi,r.day,r.value].every(Number.isFinite)||r.lo>r.hi||r.value===0){stats.invalid++;continue;}
@@ -121,31 +121,29 @@ export function audit(readings,{heavy=120,light=160,toleranceHours=1,toleranceKm
    const b=buckets[i],bl=limits(b);
    if(bl.min.value!==bl.max.value){
     stats.ambiguous++;
-    const hours=(b.hi-b.lo)/HOUR,types=new Set(b.rows.map(r=>r.type).filter(Boolean));
-    const speed=types.size===1&&types.has('pesada')?heavy:types.size===1&&types.has('leve')?light:null;
-    const cap=bl.min.unit==='h'?hours+toleranceHours:speed===null?null:hours*speed+toleranceKm;
+    const hours=(b.hi-b.lo)/HOUR;
+    const cap=bl.min.unit==='h'?hours+toleranceHours:null;
     if(cap!==null&&bl.max.value-bl.min.value>cap)
      emit('AMBIGUOUS_ORDER','review',bl.min,bl.max,bl.max.value-bl.min.value,cap,{hours,note:'Amplitude incompatível com o intervalo; ordem não confirmada.'});
    }
    if(!i)continue;
    const a=buckets[i-1],al=limits(a);stats.comparisons++;
    const hours=(b.hi-a.lo)/HOUR;
-   const types=new Set([...a.rows,...b.rows].map(r=>r.type).filter(Boolean));
-   const speed=types.size===1&&types.has('pesada')?heavy:types.size===1&&types.has('leve')?light:null;
    const unit=bl.min.unit;
-   const capFor=h=>unit==='h'?h+toleranceHours:speed===null?null:h*speed+toleranceKm;
+   const capFor=h=>unit==='h'?h+toleranceHours:null;
    const cap=capFor(hours);
    const uncertain=!trustO2pClock&&[...a.rows,...b.rows].some(r=>r.uncertainClock);
    const dateHours=(Math.floor(b.hi/DAY)-Math.floor(a.lo/DAY)+1)*24;
    const dateCap=capFor(dateHours),effectiveCap=uncertain?dateCap:cap;
    const detail={hours,dateHours,recordedLimit:cap,clockUncertain:uncertain};
-   if(unit==='km'&&cap===null)stats.noCategory++;
    const minIncrease=bl.min.value-al.max.value, maxIncrease=bl.max.value-al.min.value;
    if(maxIncrease<0){
     const sameDay=bl.max.day===al.min.day;
-    emit(uncertain&&sameDay?'CLOCK_ORDER':'REGRESSION',uncertain&&sameDay?'review':'critical',al.min,bl.max,maxIncrease,null,{...detail,note:uncertain&&sameDay?'Conferir ordem real dos abastecimentos e eventual troca/reset.':'Conferir leitura, datas e eventual troca/reset de medidor.'});
+    const older=i>=2?buckets[i-2]:null;
+    const peak=unit==='km'&&older&&older.rows.length===1&&a.rows.length===1&&b.rows.length===1&&older.rows[0].value<=bl.max.value&&older.rows[0].day<al.min.day&&al.min.day<bl.max.day;
+    emit(uncertain&&sameDay?'CLOCK_ORDER':'REGRESSION',uncertain&&sameDay?'review':'critical',al.min,bl.max,maxIncrease,null,{...detail,note:peak?'Possível leitura anterior incorreta: '+older.rows[0].value+' → '+al.min.value+' → '+bl.max.value+'. Conferir os três registros; não atribuir o erro automaticamente à última leitura.':uncertain&&sameDay?'Conferir ordem real dos abastecimentos e eventual troca/reset.':'Conferir leitura, datas e eventual troca/reset de medidor.'});
    }else if(effectiveCap!==null&&minIncrease>effectiveCap){
-    emit(unit==='h'?'IMPOSSIBLE_HOURS':'HIGH_DISTANCE',unit==='h'?'critical':'review',al.max,bl.min,minIncrease,effectiveCap,{...detail,note:unit==='h'?'Excede a janela máxima '+(uncertain?'das datas informadas':'dos horários informados')+' mais margem de 1 h. Confirmar datas e medidor.':'Excede a velocidade de triagem aplicada ao intervalo; não é limite de autonomia.'});
+    emit('IMPOSSIBLE_HOURS','critical',al.max,bl.min,minIncrease,effectiveCap,{...detail,note:'Excede a janela máxima '+(uncertain?'das datas informadas':'dos horários informados')+' mais a margem de horas. Confirmar datas e medidor.'});
    }else if(uncertain&&cap!==null&&minIncrease>cap){
     emit('CLOCK_MISMATCH','review',al.max,bl.min,minIncrease,effectiveCap,{...detail,note:'Variação cabe na janela das datas, mas não nos horários registrados. Confirmar horário real do abastecimento.'});
    }else if(minIncrease===0&&maxIncrease===0&&bl.min.day>al.max.day){
