@@ -39,11 +39,9 @@ test('medidor misto depende de categoria; ARLA e empilhadeiras excluídos',()=>{
  assert.equal(extract(rows).readings.length,0);
  assert.equal(extract(rows,{categoryFor:()=> 'pesada'}).readings.length,1);
 });
-test('odômetro acima de limite configurável é revisão, não certeza',()=>{
+test('odômetro sem limite arbitrário de distância ou velocidade',()=>{
  const rows=[{Placa:'ABC1D23',Data:'2026-12-01 08:00',Odômetro:1000,Tipo:'Pesada'},{Placa:'ABC1D23',Data:'2026-12-01 09:00',Odômetro:1300,Tipo:'Pesada'}];
- const r=run(rows,{heavy:120});
- assert.equal(r.issues[0].code,'HIGH_DISTANCE');assert.equal(r.issues[0].severity,'review');
- assert.equal(run(rows,{heavy:400}).issues.length,0);
+ assert.equal(run(rows).issues.length,0);
 });
 test('datas inválidas, serial Excel, formatação e números ausentes',()=>{
  assert.equal(dateInterval('31/02/2026'),null);assert.equal(dateInterval('2026-12-01 25:00'),null);
@@ -90,8 +88,19 @@ test('O2P: regressão no mesmo dia revisa ordem, em datas distintas é crítica'
  assert.equal(run([a,o2pRow('01/12/2026 22:00',8690)]).issues[0].code,'CLOCK_ORDER');
  assert.equal(run([a,o2pRow('02/12/2026 22:00',8500)]).issues[0].code,'REGRESSION');
 });
-test('O2P: caminhão pode rodar 1200 km em dois dias e 15000 km aciona triagem',()=>{
+test('O2P: distância positiva isolada não confirma erro',()=>{
  const a=o2pRow('01/12/2026 07:00',10000,'CAVALO 6X4');
  assert.equal(run([a,o2pRow('03/12/2026 07:00',11200,'CAVALO 6X4')]).issues.length,0);
- assert.equal(run([a,o2pRow('02/12/2026 07:00',25000,'CAVALO 6X4')]).issues[0].code,'HIGH_DISTANCE');
+ assert.equal(run([a,o2pRow('02/12/2026 07:00',25000,'CAVALO 6X4')]).issues.length,0);
+});
+
+test('O2P: pico seguido de retorno identifica possível leitura anterior errada',()=>{
+ const rows=[o2pRow('01/12/2026 07:00',100000,'CAVALO 6X4'),o2pRow('02/12/2026 07:00',900000,'CAVALO 6X4'),o2pRow('03/12/2026 07:00',101200,'CAVALO 6X4')];
+ const result=run(rows);assert.equal(result.issues.length,1);
+ assert.equal(result.issues[0].code,'REGRESSION');assert.match(result.issues[0].note,/Possível leitura anterior incorreta/);
+});
+test('odômetro regressivo e repetido continuam detectados',()=>{
+ const a=o2pRow('01/12/2026 07:00',100000,'CAVALO 6X4');
+ assert.equal(run([a,o2pRow('02/12/2026 07:00',99000,'CAVALO 6X4')]).issues[0].code,'REGRESSION');
+ assert.equal(run([a,o2pRow('02/12/2026 07:00',100000,'CAVALO 6X4')]).issues[0].code,'REPEATED');
 });
