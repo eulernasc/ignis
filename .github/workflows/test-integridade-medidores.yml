@@ -1,7 +1,7 @@
 name: IGNIS - integridade de medidores
 on:
   push:
-    branches: [feature/integridade-medidores, fix/qualidade-relatorio-o2p, fix/medidores-contexto-operacional]
+    branches: [feature/integridade-medidores, fix/qualidade-relatorio-o2p, fix/medidores-contexto-operacional, fix/medidores-sem-velocidade]
     paths: ['predictive/quality/**','predictive/prospective/entry.mjs','.github/workflows/test-integridade-medidores.yml','index.html','version.json']
 permissions:
   contents: read
