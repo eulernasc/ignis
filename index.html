@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <!-- IGNIS v46 · correção de travamento Motoristas PX + cache de nomes + renderização única -->
-<meta name="ignis-build" content="2026.12.15.1">
+<meta name="ignis-build" content="2026.12.21.1">
 <title>IGNIS — Gestão Inteligente de Frotas e Equipamentos | v2026.12.09.2</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff6b2c'/%3E%3Cpath d='M36 9c1 8-4 11-7 15-3 4-5 8-2 14 2-4 5-6 9-8-1 8 5 11 5 17 6-4 9-10 8-17-1-10-7-17-13-21Z' fill='none' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -861,6 +861,28 @@ window.fbRemoverRomeu20261207=async function(){
     const savedAt=Date.now(),revision='remocao-romeu-20261207-'+savedAt+'-'+Math.random().toString(36).slice(2,10);
     const marker={done:true,at:savedAt,rel:rel.matched,arla:arla.matched,changed:rel.changed+arla.changed,removed:rel.removed+arla.removed};
     const patch={remocaoRomeu20261207:marker,_revision:revision,_savedAt:savedAt};
+    if(rel.changed)patch.relGrupos=rel.grupos;
+    if(arla.changed)patch.arlaGrupos=arla.grupos;
+    t.update(mainRef,patch);
+    return {relGrupos:rel.grupos,arlaGrupos:arla.grupos,marker,revision,savedAt};
+  }),25000);
+};
+
+window.fbRemoverDestinatario20261221=async function(){
+  if(!window.ignisIsAdmMaster?.()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active)return null;
+  const mainRef=doc(db,'fueltracker',FB_MAIN_DOC);
+  return await withTimeout(runTransaction(db,async t=>{
+    const snap=await t.get(mainRef);
+    if(!snap.exists())return {blocked:true,reason:'Documento de dados indisponível.'};
+    const data=snap.data()||{};
+    if(Number(data._storageVersion||0)!==FB_STORAGE_VERSION)return {blocked:true,reason:'Versão de armazenamento não confirmada.'};
+    if(data.remocaoDestinatario20261221?.done===true)return {already:true,marker:data.remocaoDestinatario20261221};
+    const rel=await window.ignisPlanejarRemocaoDestinatario20261221(data.relGrupos);
+    const arla=await window.ignisPlanejarRemocaoDestinatario20261221(data.arlaGrupos);
+    if(!rel||!arla)return {blocked:true,reason:'As duas listas de grupos ainda não estão disponíveis na nuvem; nenhuma alteração realizada.'};
+    const savedAt=Date.now(),revision='remocao-destinatario-20261221-'+savedAt+'-'+Math.random().toString(36).slice(2,10);
+    const marker={done:true,at:savedAt,rel:rel.matched,arla:arla.matched,changed:rel.changed+arla.changed,removed:rel.removed+arla.removed};
+    const patch={remocaoDestinatario20261221:marker,_revision:revision,_savedAt:savedAt};
     if(rel.changed)patch.relGrupos=rel.grupos;
     if(arla.changed)patch.arlaGrupos=arla.grupos;
     t.update(mainRef,patch);
@@ -7749,7 +7771,7 @@ function showPage(page,el) {
   if(page==='predictive') {
     window.ignisOpenProspective?.();
     const frame=document.getElementById('ignis-predictive-frame');
-    if(frame&&!frame.hasAttribute('src')) frame.src='predictive/IGNIS-LAB.html?v=2026.12.11.5';
+    if(frame&&!frame.hasAttribute('src')) frame.src='predictive/IGNIS-LAB.html?v=2026.12.21.1';
     if(window.innerWidth<=768) closeSidebar();
   }
   if(page==='planejamento' && typeof ignisPlanRender==='function') {ignisPlanRender(); _markPageClean(page);}
@@ -13482,6 +13504,30 @@ function ignisPlanejarRemocaoRomeu20261207(grupos){
 }
 window.ignisPlanejarRemocaoRomeu20261207=ignisPlanejarRemocaoRomeu20261207;
 
+async function ignisPlanejarRemocaoDestinatario20261221(grupos){
+  if(!Array.isArray(grupos))return null;
+  const target='c8656eedb525cfea07740e7335a4965c9c35b012d13fa48c2666b026839b6398';
+  const cache=new Map(),encoder=new TextEncoder();
+  function hashEmail(value){
+    const email=value.toLowerCase();
+    if(!cache.has(email))cache.set(email,crypto.subtle.digest('SHA-256',encoder.encode(email)).then(bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')));
+    return cache.get(email);
+  }
+  let changed=0,removed=0;
+  const result=await Promise.all(grupos.map(async g=>{
+    if(!g||typeof g!=='object'||(g.emails!=null&&typeof g.emails!=='string'))throw new Error('Formato de grupo inválido.');
+    const tokens=(g.emails||'').split(/[,;\s]+/).filter(Boolean);
+    const digests=await Promise.all(tokens.map(hashEmail));
+    const kept=tokens.filter((_,i)=>digests[i]!==target);
+    const n=tokens.length-kept.length;
+    if(!n)return g;
+    changed++;removed+=n;
+    return {...g,emails:kept.join(',')};
+  }));
+  return {grupos:result,matched:grupos.length,changed,removed};
+}
+window.ignisPlanejarRemocaoDestinatario20261221=ignisPlanejarRemocaoDestinatario20261221;
+
 
 
 const ARLA_MENSAGEM_PADRAO_20261130 = "Bom dia, prezados,\n\nIdentificamos veículos com abastecimento irregular de Arla 32 e precisamos entender os motivos.\n\nReforçamos a importância do abastecimento correto para reduzir emissões, prevenir falhas e evitar custos adicionais de manutenção. Solicitamos que os motoristas sejam devidamente orientados.\n\nObservação: Pedimos a identificação dos veículos com sistema EGR que não utilizam Arla 32, para que sejam desconsiderados nas próximas análises.\n\nCaso seja necessário incluir ou retirar alguém da lista de destinatários deste e-mail, por favor, nos informe para que possamos manter a comunicação sempre atualizada.\n\nSeguimos à disposição.";
@@ -13642,7 +13688,7 @@ function arlaLembreteBannerHTML(msg, tipo) {
 let _arlaPampulhaMergeInFlight=false;
 let _arlaPampulhaMergeConfirmed=false;
 async function arlaUnificarPampulhaSeNecessario(avisar=false) {
-  if(_remocaoRomeu20261207InFlight||_mensagemArla20261130InFlight||_destinatarios20261130InFlight||_ambevEmails20261126InFlight||_arlaPampulhaMergeInFlight||_arlaPampulhaMergeConfirmed||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict)return;
+  if(_remocaoDestinatario20261221InFlight||_remocaoRomeu20261207InFlight||_mensagemArla20261130InFlight||_destinatarios20261130InFlight||_ambevEmails20261126InFlight||_arlaPampulhaMergeInFlight||_arlaPampulhaMergeConfirmed||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict)return;
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||typeof window.fbUnificarArlaPampulha!=='function')return;
   // O servidor é a única fonte da migração; não depende do cache nem do baseline local.
   // Consulta apenas quando os grupos antigos aparecem na interface/estado, ou ao abrir Grupos.
@@ -13676,7 +13722,7 @@ document.addEventListener('ignis:data-ready',()=>{arlaUnificarPampulhaSeNecessar
 
 let _ambevEmails20261126InFlight=false,_ambevEmails20261126Done=false,_ambevEmails20261126Retry=0,_ambevEmails20261126Timer=null;
 async function ignisIncluirEmailsAmbev20261126(avisar=false){
-  if(_remocaoRomeu20261207InFlight||_mensagemArla20261130InFlight||_destinatarios20261130InFlight||_ambevEmails20261126Done||_ambevEmails20261126InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbIncluirEmailsAmbev20261126!=='function')return;
+  if(_remocaoDestinatario20261221InFlight||_remocaoRomeu20261207InFlight||_mensagemArla20261130InFlight||_destinatarios20261130InFlight||_ambevEmails20261126Done||_ambevEmails20261126InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbIncluirEmailsAmbev20261126!=='function')return;
   if(state.ambevDestinatarios20261126?.done===true){_ambevEmails20261126Done=true;return;}
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight){
     if(_ambevEmails20261126Timer===null&&_ambevEmails20261126Retry++<20)_ambevEmails20261126Timer=setTimeout(()=>{_ambevEmails20261126Timer=null;ignisIncluirEmailsAmbev20261126(avisar);},1000);
@@ -13717,7 +13763,7 @@ document.addEventListener('ignis:data-ready',()=>{ignisIncluirEmailsAmbev2026112
 
 let _destinatarios20261130InFlight=false,_destinatarios20261130Done=false,_destinatarios20261130Retry=0,_destinatarios20261130Timer=null;
 async function ignisAtualizarDestinatarios20261130(avisar=false){
-  if(_remocaoRomeu20261207InFlight||_mensagemArla20261130InFlight||_destinatarios20261130Done||_destinatarios20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarDestinatarios20261130!=='function')return;
+  if(_remocaoDestinatario20261221InFlight||_remocaoRomeu20261207InFlight||_mensagemArla20261130InFlight||_destinatarios20261130Done||_destinatarios20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarDestinatarios20261130!=='function')return;
   if(state.destinatarios20261130?.done===true){_destinatarios20261130Done=true;return;}
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight||_ambevEmails20261126InFlight){
     if(_destinatarios20261130Timer===null&&_destinatarios20261130Retry++<20)_destinatarios20261130Timer=setTimeout(()=>{_destinatarios20261130Timer=null;ignisAtualizarDestinatarios20261130(avisar);},1000);
@@ -13758,7 +13804,7 @@ document.addEventListener('ignis:data-ready',()=>{ignisAtualizarDestinatarios202
 
 let _mensagemArla20261130InFlight=false,_mensagemArla20261130Done=false,_mensagemArla20261130Retry=0,_mensagemArla20261130Timer=null;
 async function ignisAtualizarMensagemArla20261130(avisar=false){
-  if(_remocaoRomeu20261207InFlight||_mensagemArla20261130Done||_mensagemArla20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarMensagemArla20261130!=='function')return;
+  if(_remocaoDestinatario20261221InFlight||_remocaoRomeu20261207InFlight||_mensagemArla20261130Done||_mensagemArla20261130InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbAtualizarMensagemArla20261130!=='function')return;
   if(state.mensagemArla20261130?.done===true){_mensagemArla20261130Done=true;return;}
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight||_ambevEmails20261126InFlight||_destinatarios20261130InFlight){
     if(_mensagemArla20261130Timer===null&&_mensagemArla20261130Retry++<20)_mensagemArla20261130Timer=setTimeout(()=>{_mensagemArla20261130Timer=null;ignisAtualizarMensagemArla20261130(avisar);},1000);
@@ -13795,7 +13841,7 @@ document.addEventListener('ignis:data-ready',()=>{ignisAtualizarMensagemArla2026
 
 let _remocaoRomeu20261207InFlight=false,_remocaoRomeu20261207Done=false,_remocaoRomeu20261207Retry=0,_remocaoRomeu20261207Timer=null;
 async function ignisRemoverRomeu20261207(avisar=false){
-  if(_remocaoRomeu20261207Done||_remocaoRomeu20261207InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbRemoverRomeu20261207!=='function')return;
+  if(_remocaoDestinatario20261221InFlight||_remocaoRomeu20261207Done||_remocaoRomeu20261207InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbRemoverRomeu20261207!=='function')return;
   if(state.remocaoRomeu20261207?.done===true){_remocaoRomeu20261207Done=true;return;}
   if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight||_ambevEmails20261126InFlight||_destinatarios20261130InFlight||_mensagemArla20261130InFlight){
     if(_remocaoRomeu20261207Timer===null&&_remocaoRomeu20261207Retry++<20)_remocaoRomeu20261207Timer=setTimeout(()=>{_remocaoRomeu20261207Timer=null;ignisRemoverRomeu20261207(avisar);},1000);
@@ -13832,7 +13878,48 @@ async function ignisRemoverRomeu20261207(avisar=false){
   }catch(e){console.warn('IGNIS: atualização de destinatários não confirmada.',e);if(avisar)showToast('Firebase não confirmou a atualização dos destinatários.','error');}
   finally{_remocaoRomeu20261207InFlight=false;}
 }
-document.addEventListener('ignis:data-ready',()=>{ignisRemoverRomeu20261207();});
+document.addEventListener('ignis:data-ready',()=>{ignisRemoverRomeu20261207().finally(()=>ignisRemoverDestinatario20261221());});
+
+let _remocaoDestinatario20261221InFlight=false,_remocaoDestinatario20261221Done=false,_remocaoDestinatario20261221Retry=0,_remocaoDestinatario20261221Timer=null;
+async function ignisRemoverDestinatario20261221(avisar=false){
+  if(_remocaoDestinatario20261221Done||_remocaoDestinatario20261221InFlight||!ignisIsAdmMaster()||window._dadosCarregados!==true||window._ignisMaintenanceState?.active||window._ignisSyncConflict||typeof window.fbRemoverDestinatario20261221!=='function')return;
+  if(state.remocaoDestinatario20261221?.done===true){_remocaoDestinatario20261221Done=true;return;}
+  if(_firebaseSaveInFlight||_firebasePendingSnapshot||_saveFirebaseTimer!==null||_arlaPampulhaMergeInFlight||_ambevEmails20261126InFlight||_destinatarios20261130InFlight||_mensagemArla20261130InFlight||_remocaoRomeu20261207InFlight){
+    if(_remocaoDestinatario20261221Timer===null&&_remocaoDestinatario20261221Retry++<20)_remocaoDestinatario20261221Timer=setTimeout(()=>{_remocaoDestinatario20261221Timer=null;ignisRemoverDestinatario20261221(avisar);},1000);
+    return;
+  }
+  _remocaoDestinatario20261221InFlight=true;
+  const beforeRel=state.relGrupos,beforeArla=state.arlaGrupos,beforeSave=state._savedAt;
+  try{
+    const r=await window.fbRemoverDestinatario20261221();
+    if(!r||r.blocked){if(avisar)showToast(r?.reason||'Não foi possível atualizar os destinatários.','error');return;}
+    _remocaoDestinatario20261221Done=true;
+    if(r.already)return;
+    // Não substituir uma edição local iniciada enquanto a transação estava em andamento.
+    if(state.relGrupos!==beforeRel||state.arlaGrupos!==beforeArla||state._savedAt!==beforeSave||_firebaseSaveInFlight||_firebasePendingSnapshot){
+      showToast('Destinatários atualizados na nuvem. Recarregue para conferir a lista atualizada.','info');return;
+    }
+    state.relGrupos=r.relGrupos;window._relGrupos=r.relGrupos;
+    state.arlaGrupos=r.arlaGrupos;window._arlaState.grupos=r.arlaGrupos;
+    state.remocaoDestinatario20261221=r.marker;
+    window._firebaseRevision=r.revision;
+    window._ultimoSaveAt=Math.max(Number(window._ultimoSaveAt||0),r.savedAt);
+    state._savedAt=Math.max(Number(state._savedAt||0),r.savedAt);
+    _ignisUpdateLightBaseline({relGrupos:r.relGrupos,arlaGrupos:r.arlaGrupos,remocaoDestinatario20261221:r.marker},['relGrupos','arlaGrupos','remocaoDestinatario20261221']);
+    try{
+      localStorage.setItem('rel_grupos',JSON.stringify(r.relGrupos));
+      localStorage.setItem('arla_grupos',JSON.stringify(r.arlaGrupos));
+      const lean=JSON.parse(localStorage.getItem('fueltracker_v3')||'{}');
+      Object.assign(lean,{relGrupos:r.relGrupos,arlaGrupos:r.arlaGrupos,remocaoDestinatario20261221:r.marker,_savedAt:state._savedAt});
+      localStorage.setItem('fueltracker_v3',JSON.stringify(lean));
+    }catch(e){}
+    if(document.getElementById('page-arla')?.classList.contains('active'))arlaRenderGrupos();
+    if(document.getElementById('page-relatorio')?.classList.contains('active')&&document.getElementById('rel-tab-grupos')?.style.display!=='none')relgRender();
+    showToast('Atualização de destinatários: '+r.marker.rel+' grupo(s) Relatório e '+r.marker.arla+' grupo(s) ARLA conferidos; '+r.marker.removed+' ocorrência(s) do endereço removidas.','success');
+  }catch(e){console.warn('IGNIS: atualização de destinatários não confirmada.',e);if(avisar)showToast('Firebase não confirmou a atualização dos destinatários.','error');}
+  finally{_remocaoDestinatario20261221InFlight=false;}
+}
+
 
 
 function arlaOnShow() {
@@ -13856,7 +13943,7 @@ function arlaSetTab(tab, el) {
   document.querySelectorAll('.arla-tab').forEach(b => b.classList.remove('active'));
   if (el) el.classList.add('active');
   if (tab === 'segmentos') { arlaRenderSegmentosTabela(); }
-  if (tab === 'grupos') { arlaUnificarPampulhaSeNecessario(true).finally(()=>ignisIncluirEmailsAmbev20261126(true)).finally(()=>ignisAtualizarDestinatarios20261130(true)).finally(()=>ignisAtualizarMensagemArla20261130(true)).finally(()=>ignisRemoverRomeu20261207(true)); }
+  if (tab === 'grupos') { arlaUnificarPampulhaSeNecessario(true).finally(()=>ignisIncluirEmailsAmbev20261126(true)).finally(()=>ignisAtualizarDestinatarios20261130(true)).finally(()=>ignisAtualizarMensagemArla20261130(true)).finally(()=>ignisRemoverRomeu20261207(true)).finally(()=>ignisRemoverDestinatario20261221(true)); }
 }
 
 // ── SEGMENTOS: tabela de faixas editável ──────────────────────────────────────
@@ -14751,7 +14838,7 @@ function relSetTab(tab, el) {
   document.getElementById('rel-tab-executivo').style.display = tab === 'executivo' ? '' : 'none';
   document.querySelectorAll('#page-relatorio .arla-tab').forEach(b => b.classList.remove('active'));
   if (el) el.classList.add('active');
-  if (tab === 'grupos') { relgRender(); ignisIncluirEmailsAmbev20261126(true).finally(()=>ignisAtualizarDestinatarios20261130(true)).finally(()=>ignisRemoverRomeu20261207(true)); }
+  if (tab === 'grupos') { relgRender(); ignisIncluirEmailsAmbev20261126(true).finally(()=>ignisAtualizarDestinatarios20261130(true)).finally(()=>ignisRemoverRomeu20261207(true)).finally(()=>ignisRemoverDestinatario20261221(true)); }
   if (tab === 'executivo') { const hoje = new Date(); const fmt = d => d.toISOString().split('T')[0]; const ini = new Date(hoje.getFullYear(), hoje.getMonth(), 1); document.getElementById('exec-data-ini').value = fmt(ini); document.getElementById('exec-data-fim').value = fmt(hoje); execPopularFiltroOp(); }
 }
 
@@ -21640,6 +21727,6 @@ function ctaOnShow(){
 <script src="planejamento2027.js?v=20261211-filtros-iniciais"></script>
 <script src="predictive/real-models.js?v=2026.12.11.4"></script>
 <script src="predictive/real-history-audit.js?v=2026.12.11.4"></script>
-<script type="module" src="predictive/prospective/entry.mjs?v=2026.12.15.1"></script>
+<script type="module" src="predictive/prospective/entry.mjs?v=2026.12.21.1"></script>
 </body>
 </html>
